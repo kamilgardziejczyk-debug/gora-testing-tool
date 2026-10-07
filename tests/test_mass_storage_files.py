@@ -38,8 +38,8 @@ class CardTestCase(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name) / "card"
         (self.root / "logs").mkdir(parents=True)
-        (self.root / "logs" / "tracker-2026-08-18.log").write_text("boot ok\nsample 1\n")
-        (self.root / "logs" / "tracker-2026-08-17.log").write_text("older\n")
+        (self.root / "logs" / "device-2026-08-18.log").write_text("boot ok\nsample 1\n")
+        (self.root / "logs" / "device-2026-08-17.log").write_text("older\n")
         (self.root / "BOOT.CFG").write_text("cfg\n")
         (self.root / "empty").mkdir()
 
@@ -62,7 +62,7 @@ class ListTests(CardTestCase):
     def test_subdirectory_listing_is_sorted(self):
         listing = list_entries(self.mount, "/logs")
         self.assertEqual(
-            listing.files, ["tracker-2026-08-17.log", "tracker-2026-08-18.log"]
+            listing.files, ["device-2026-08-17.log", "device-2026-08-18.log"]
         )
         self.assertEqual(listing.dirs, [])
 
@@ -81,7 +81,7 @@ class ListTests(CardTestCase):
 
 class ReadTests(CardTestCase):
     def test_read_content_and_size(self):
-        result = read_file(self.mount, "/logs/tracker-2026-08-18.log")
+        result = read_file(self.mount, "/logs/device-2026-08-18.log")
         self.assertEqual(result.content, "boot ok\nsample 1\n")
         self.assertEqual(result.size, 17)
         self.assertEqual(result.lines, ["boot ok", "sample 1"])
@@ -112,9 +112,9 @@ class CopyTests(CardTestCase):
     def test_copy_glob(self):
         copied = copy_from(self.mount, "/logs/*.log", self.dest)
         self.assertEqual(
-            copied, ["/logs/tracker-2026-08-17.log", "/logs/tracker-2026-08-18.log"]
+            copied, ["/logs/device-2026-08-17.log", "/logs/device-2026-08-18.log"]
         )
-        self.assertTrue((self.dest / "tracker-2026-08-18.log").is_file())
+        self.assertTrue((self.dest / "device-2026-08-18.log").is_file())
 
     def test_copy_single_file(self):
         copied = copy_from(self.mount, "/BOOT.CFG", self.dest)
@@ -123,7 +123,7 @@ class CopyTests(CardTestCase):
 
     def test_copy_directory_tree(self):
         copy_from(self.mount, "/logs", self.dest)
-        self.assertTrue((self.dest / "logs" / "tracker-2026-08-18.log").is_file())
+        self.assertTrue((self.dest / "logs" / "device-2026-08-18.log").is_file())
 
     def test_matching_nothing_is_an_error(self):
         """A run that collected no logs has found a problem, not succeeded."""
@@ -186,7 +186,7 @@ class PartialCopyFailureTests(CardTestCase):
         # BOOT.CFG is a plain file (copy2, not copytree) and was not the
         # broken match, so it must have survived alongside the others.
         self.assertTrue((dest / "BOOT.CFG").is_file())
-        self.assertTrue((dest / "logs" / "tracker-2026-08-18.log").is_file())
+        self.assertTrue((dest / "logs" / "device-2026-08-18.log").is_file())
 
     def test_a_bad_directory_does_not_stop_a_later_file(self):
         (self.root / "zzz-broken").mkdir()
@@ -217,7 +217,7 @@ class DeleteTests(CardTestCase):
     def test_delete_glob(self):
         deleted = delete(self.writable, "/logs/*.log")
         self.assertEqual(
-            deleted, ["/logs/tracker-2026-08-17.log", "/logs/tracker-2026-08-18.log"]
+            deleted, ["/logs/device-2026-08-17.log", "/logs/device-2026-08-18.log"]
         )
         self.assertEqual(list_entries(self.writable, "/logs").files, [])
         self.assertTrue((self.root / "logs").is_dir())
@@ -244,7 +244,7 @@ class DeleteTests(CardTestCase):
     def test_read_only_mount_is_refused(self):
         with self.assertRaisesRegex(CardReadOnlyError, "mode: rw"):
             delete(self.mount, "/logs/*.log")
-        self.assertTrue((self.root / "logs" / "tracker-2026-08-18.log").is_file())
+        self.assertTrue((self.root / "logs" / "device-2026-08-18.log").is_file())
 
     def test_deleting_the_card_root_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "not the card root"):

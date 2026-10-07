@@ -38,7 +38,7 @@ DEFAULT_TIMEOUT_S = 15.0
 # constant is safe even with several peripherals in one process: BlueZ keys an
 # application on (D-Bus sender, path), and each `BlePeripheral` opens its own
 # bus connection, so each gets its own unique sender name.
-APP_ROOT_PATH = "/com/gora/blesim"
+APP_ROOT_PATH = "/org/example/blesim"
 
 # The Bluetooth Base UUID's tail. A 128-bit UUID ending in this is really a
 # 16-bit UUID, which matters for advertising - see `advertising_uuid`.
@@ -295,7 +295,7 @@ class BlePeripheral:
 
     Usage:
 
-        peripheral = BlePeripheral("GoraHRV_01", [service_spec])
+        peripheral = BlePeripheral("HrmSim_01", [service_spec])
         peripheral.start()
         peripheral.notify("2a37", b"\\x00\\x3c")
         peripheral.stop()

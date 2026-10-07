@@ -193,7 +193,7 @@ passed to every node by `deploy_docker_to_rpis.sh`, which is all `RPi.GPIO`
 needs.
 
 ```bash
-docker exec gora-node python tools/relay_board/relay_board.py on 3
+docker exec hil-node python tools/relay_board/relay_board.py on 3
 ```
 
 ## Python API

@@ -73,7 +73,7 @@ class HeartRateSimulator:
 
     Usage:
 
-        simulator = HeartRateSimulator("GoraHRV_01", bpm=60)
+        simulator = HeartRateSimulator("HrmSim_01", bpm=60)
         simulator.start()
         simulator.set_bpm(120)
         simulator.stop()

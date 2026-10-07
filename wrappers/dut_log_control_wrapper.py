@@ -14,7 +14,7 @@ read:
       state: 0
 
     - !ProgramEsptool:
-      name: "Flash The Tracker"
+      name: "Flash The Device"
       ...
 
     - !DutLogControl

@@ -19,7 +19,7 @@ Five artefacts sharing one name, so a run's output stays together:
 | `<stem>.mqtt.log` | MQTT traffic and session lifecycle, timestamped |
 | `<stem>.combined.log` | All three of the above interleaved, **plus test markers** |
 
-`<stem>` comes from the report path, e.g. `results/gateway_20260730_143322`.
+`<stem>` comes from the report path, e.g. `results/run_20260730_143322`.
 `*.log` is already `.gitignore`d.
 
 The three single-source logs stay faithful to their one source; the combined log
@@ -27,9 +27,9 @@ is the one that gains structure:
 
 ```
 [14:33:22.819] tool | INFO __main__: YAML validation successful
-[14:33:22.819] --- SCENARIO START: gateway.yml (8 commands) ---
+[14:33:22.819] --- SCENARIO START: flash_esp32.yml (8 commands) ---
 [14:33:22.819] --- CMD 1/8 START: Flash The Device (!ProgramJlink) ---
-[14:33:22.862] dut  | boot: RW612 rev A2
+[14:33:22.862] dut  | boot: board rev A2
 [14:33:23.012] dut  | wifi: connecting
 [14:33:23.219] --- CMD 1/8 END: PASS (0.40s) ---
 [14:33:23.220] --- CMD 2/8 START: Set Wifi Credentials (!BleCentral) ---
@@ -132,8 +132,8 @@ commands:
 or pass it per run, which overrides the scenario's value:
 
 ```bash
-python main.py -t scenarios/gateway.yml --dut-log /dev/ttyACM0
-python main.py -t scenarios/gateway.yml --dut-log /dev/ttyACM0 --dut-log-baud 921600
+python main.py -t scenarios/flash_esp32.yml --dut-log /dev/ttyACM0
+python main.py -t scenarios/flash_esp32.yml --dut-log /dev/ttyACM0 --dut-log-baud 921600
 ```
 
 The CLI flag exists because the console's device path is a property of the test
@@ -151,11 +151,11 @@ just leaves the file empty. Every line names the session's `client_id`, because
 one file carries all of a run's sessions:
 
 ```
-[14:33:40.882] gateway-01-listener  connect  -> a3k1...iot.eu-west-1.amazonaws.com:8883
-[14:33:41.006] gateway-01-listener  connect  <- CONNACK from a3k1...iot.eu-west-1.amazonaws.com
-[14:33:41.104] gateway-01-listener  sub      -> $aws/things/gateway-01/shadow/update (qos=1)
-[14:33:41.492] gateway-01-listener  rx       <- $aws/things/gateway-01/shadow/update  {"state":{"reported":{"rssi":-31}}}
-[14:33:52.310] gateway-01-listener  close    -- disconnected from a3k1...iot.eu-west-1.amazonaws.com
+[14:33:40.882] dev-01-listener  connect  -> broker.example.com:8883
+[14:33:41.006] dev-01-listener  connect  <- CONNACK from broker.example.com
+[14:33:41.104] dev-01-listener  sub      -> devices/dev-01/state (qos=1)
+[14:33:41.492] dev-01-listener  rx       <- devices/dev-01/state  {"state":{"reported":{"rssi":-31}}}
+[14:33:52.310] dev-01-listener  close    -- disconnected from broker.example.com
 ```
 
 `rx` lines are written as each message arrives and before it reaches the buffer
@@ -186,7 +186,7 @@ Pass the console through like any other serial device:
 ```bash
 docker run --rm --device /dev/ttyACM0 \
   -v "$PWD/results:/app/results" \
-  gora-testing-tool -t scenarios/gateway.yml --dut-log /dev/ttyACM0
+  hil-test-tool -t scenarios/flash_esp32.yml --dut-log /dev/ttyACM0
 ```
 
 `results/` must be bind-mounted or the logs are written inside the container

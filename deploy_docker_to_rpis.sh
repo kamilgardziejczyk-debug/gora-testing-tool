@@ -12,11 +12,11 @@ set -euo pipefail
 #                   under the same name and fight over it.
 #                   Example: rpi@192.168.50.251:rpi-gpio
 #
-# Cross-builds the gora-testing-tool image for linux/arm64 once, here, on
+# Cross-builds the hil-test-tool image for linux/arm64 once, here, on
 # this machine (an x86_64 PC), streams it into `docker load` on every target
 # Pi over a single SSH pipe per target, then starts each one as a GitHub
 # Actions self-hosted runner - workflow job steps (e.g.
-# `run: python main.py -t scenarios/gateway.yml`) then execute inside that
+# `run: python main.py -t scenarios/flash_esp32.yml`) then execute inside that
 # same container. See entrypoint.sh.
 #
 # Env vars:
@@ -26,7 +26,7 @@ set -euo pipefail
 #   GH_REPO    (optional) "owner/repo" to register runners against. A runner
 #              only sees workflows defined in that repo, so this should
 #              normally be set to whichever repo's commits should trigger a
-#              run (e.g. a firmware repo like gora-gateway), not left to its
+#              run (e.g. a firmware repo like firmware-repo), not left to its
 #              default of this repo's own `origin` remote.
 #   TZ         (optional) Passed into each container so its HTML reports use
 #              local timestamps. Defaults to UTC.
@@ -62,8 +62,8 @@ for raw_arg in "$@"; do
 done
 
 SSH_OPTS="-o ConnectTimeout=10 -o BatchMode=yes -o StrictHostKeyChecking=accept-new"
-IMAGE_NAME="gora-testing-tool"
-CONTAINER_NAME="gora-node"
+IMAGE_NAME="hil-test-tool"
+CONTAINER_NAME="hil-node"
 PLATFORM="linux/arm64"
 REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
 
@@ -231,7 +231,7 @@ done
 section "Disabling automount of DUT cards on target nodes"
 
 UDISKS_RULE='SUBSYSTEM=="block", ATTRS{idVendor}=="303a", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"'
-UDISKS_RULE_FILE="/etc/udev/rules.d/99-gora-dut-no-automount.rules"
+UDISKS_RULE_FILE="/etc/udev/rules.d/99-hil-dut-no-automount.rules"
 
 for ssh_target in "${TARGET_SSH_TARGETS[@]}"; do
     if ssh ${SSH_OPTS} "${ssh_target}" "
@@ -269,7 +269,7 @@ declare -A NODE_IPS
 for i in "${!TARGET_SSH_TARGETS[@]}"; do
     ssh_target="${TARGET_SSH_TARGETS[$i]}"
     LABEL="${TARGET_LABELS[$i]}"
-    REMOTE_DIR="/home/${ssh_target%%@*}/gora-testing-tool"
+    REMOTE_DIR="/home/${ssh_target%%@*}/hil-test-tool"
 
     info "Streaming ${IMAGE_NAME}:${TAG} to ${ssh_target}"
     docker save "${IMAGE_NAME}:${TAG}" | gzip -1 \

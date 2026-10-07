@@ -25,7 +25,7 @@ class MqttSubscribeWrapper(Wrapper):
 
     One session can carry several topics because a broker allows only one
     connection per `client_id`: a device shadow check and a sub-GHz uplink
-    check both needing "gateway-01"'s client_id would otherwise evict each
+    check both needing "dev-01"'s client_id would otherwise evict each
     other. !MqttExpect's own `topic` field then picks which topic each check
     is counting.
 

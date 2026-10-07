@@ -1,4 +1,4 @@
-"""MQTT listener for messages published to AWS IoT Core.
+"""MQTT listener for messages published to an MQTT broker.
 
 Runnable from the command line (see `mqtt_listener.py`) and importable as an
 API, which is how the !MqttSubscribe / !MqttExpect wrappers drive it.

@@ -1,7 +1,7 @@
 # subghz_sim
 
-Pretends to be a set of sub-GHz sensors talking to the gateway over a serial
-link, so gateway behaviour can be tested without real sensors: heat, smoke and
+Pretends to be a set of sub-GHz sensors talking to the device over a serial
+link, so device behaviour can be tested without real sensors: heat, smoke and
 CO alarms (online/alarm state) and a temp/humidity sensor (drifting or pinned
 values).
 
@@ -12,7 +12,7 @@ Usable two ways: as an interactive REPL, and as a Python API that the
 
 Adding or changing a sensor sends a frame immediately, and a background
 heartbeat re-sends **every** live sensor's current state every `interval_s`
-seconds (5 by default). A gateway that expects periodic uplinks therefore keeps
+seconds (5 by default). A device that expects periodic uplinks therefore keeps
 seeing a sensor for as long as the session is open, and stops seeing it the
 moment it is removed.
 
@@ -69,7 +69,7 @@ Exit codes: `0` clean exit, `2` the serial port could not be opened, `3` the
 
 `--log-file <path>` keeps everything the console shows in a file as well: the
 session banner, every frame written to the wire, and every add/update/remove.
-That is the whole record of what the gateway was sent, which is what a bench
+That is the whole record of what the device was sent, which is what a bench
 run is usually worth keeping.
 
 ```bash
@@ -182,7 +182,7 @@ identically.
 
 ## Wire format
 
-Frames match the RW612 gateway's parser (`src/gora_subghz/gora_subghz_task.c`):
+Frames match the device's parser (`src/subghz_task.c`):
 
 ```
 SOF(0xA5) VER(1) TYPE(1) SENSOR_ID(1) STATUS(1) LEN(1) PAYLOAD(0-3) CRC8(1)
@@ -211,6 +211,6 @@ xxd < /dev/pts/4                              # frames appear as they are sent
 | `could not open serial port …` | Wrong device path, or the port is held by another process (a REPL still running, a serial monitor) |
 | `could not open log file …` | `--log-file` points somewhere unwritable, or a path component exists as a file rather than a directory |
 | The `--log-file` has entries from an older run | It appends by design — the `Simulator active` line marks where this session starts |
-| Nothing arrives at the gateway | Baud mismatch, or TX/RX not crossed |
-| Gateway sees a sensor appear and vanish | The scenario's `duration_s` elapsed and the link closed, stopping the heartbeat |
+| Nothing arrives at the device | Baud mismatch, or TX/RX not crossed |
+| Device sees a sensor appear and vanish | The scenario's `duration_s` elapsed and the link closed, stopping the heartbeat |
 | A `temp_hum` value never changes | It was set explicitly, which pins it — `list` shows `(manual)` |

@@ -131,7 +131,7 @@ def copy_from(mount: Mount, pattern: str, dest: Path) -> list[str]:
         raise CardPathNotFoundError(f"nothing on the card matches '{pattern}'")
 
     dest.mkdir(parents=True, exist_ok=True)
-    # Logged before anything is copied, not just after: the tracker is a
+    # Logged before anything is copied, not just after: the device is a
     # full-speed USB device (~1 MB/s), so several directories' worth of data
     # can take minutes, and a run that only logs once at the end looks
     # indistinguishable from a hung one for the whole time it is working.

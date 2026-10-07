@@ -10,7 +10,7 @@ set -euo pipefail
 # .tool/.device/.mqtt/.cli/.combined logs, and any !DutStorage copy_from
 # output - down to this machine.
 #
-# The self-hosted-runner container (gora-node, see deploy_docker_to_rpis.sh)
+# The self-hosted-runner container (hil-node, see deploy_docker_to_rpis.sh)
 # is long-lived, so results live inside it rather than always being
 # reliably reflected on the Pi's own filesystem. This script therefore
 # does the copy in two hops:
@@ -24,7 +24,7 @@ set -euo pipefail
 
 SSH_TARGET="${1:?Error: SSH address required. Usage: $0 <user@rpi_ip> [local_dest]}"
 LOCAL_DEST="${2:-results}"
-CONTAINER_NAME="gora-node"
+CONTAINER_NAME="hil-node"
 REMOTE_STAGING_DIR="/tmp/${CONTAINER_NAME}-results"
 SSH_OPTS="-o ConnectTimeout=10 -o BatchMode=yes"
 

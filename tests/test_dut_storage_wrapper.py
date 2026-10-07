@@ -60,7 +60,7 @@ class CardTestCase(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name) / "card"
         (self.root / "logs").mkdir(parents=True)
-        (self.root / "logs" / "tracker.log").write_text("boot ok\n")
+        (self.root / "logs" / "device.log").write_text("boot ok\n")
         (self.root / "logs" / "old.log").write_text("older\n")
 
         device = BlockDevice(
@@ -78,10 +78,10 @@ class CardTestCase(unittest.TestCase):
 class FileActionTests(CardTestCase):
     def test_list_passes_and_reports_both_sides(self):
         wrapper = build(
-            '!DutStorage\naction: list\npath: "/logs"\nvalidation: "\'tracker.log\' in {files}"'
+            '!DutStorage\naction: list\npath: "/logs"\nvalidation: "\'device.log\' in {files}"'
         )
         wrapper.execute()
-        self.assertIn("tracker.log", wrapper.validation_actual)
+        self.assertIn("device.log", wrapper.validation_actual)
         self.assertIn("in {files}", wrapper.validation_expected)
 
     def test_list_failure_names_what_was_there(self):
@@ -90,12 +90,12 @@ class FileActionTests(CardTestCase):
         )
         with self.assertRaises(ValueError) as caught:
             wrapper.execute()
-        self.assertIn("tracker.log", str(caught.exception))
+        self.assertIn("device.log", str(caught.exception))
         self.assertIsNotNone(wrapper.validation_actual)
 
     def test_read_binds_content_and_size(self):
         wrapper = build(
-            '!DutStorage\naction: read\npath: "/logs/tracker.log"\n'
+            '!DutStorage\naction: read\npath: "/logs/device.log"\n'
             'validation: "\'boot ok\' in {content} and {size} == 8"'
         )
         wrapper.execute()
@@ -126,12 +126,12 @@ class FileActionTests(CardTestCase):
         wrapper = build('!DutStorage\naction: copy_from\npath: "/logs/*.log"\ndest: "out"')
         wrapper.scenario_dir = Path(self._tmp.name)
         wrapper.execute()
-        self.assertTrue((Path(self._tmp.name) / "out" / "tracker.log").is_file())
+        self.assertTrue((Path(self._tmp.name) / "out" / "device.log").is_file())
 
     def test_copy_from_binds_copied(self):
         wrapper = build(
             '!DutStorage\naction: copy_from\npath: "/logs/*.log"\ndest: "out"\n'
-            'validation: "{count} == 2 and \'/logs/tracker.log\' in {copied}"'
+            'validation: "{count} == 2 and \'/logs/device.log\' in {copied}"'
         )
         wrapper.scenario_dir = Path(self._tmp.name)
         wrapper.execute()

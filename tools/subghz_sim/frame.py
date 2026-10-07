@@ -1,6 +1,6 @@
 """Wire frame encoding for the sub-GHz sensor simulator link.
 
-Matches the RW612 gateway's parser (src/gora_subghz/gora_subghz_task.c):
+Matches the device's parser (src/subghz_task.c):
 
     SOF(1) VER(1) TYPE(1) SENSOR_ID(1) STATUS(1) LEN(1) PAYLOAD(0-3) CRC8(1)
 

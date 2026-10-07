@@ -117,7 +117,7 @@ class BleCentral:
     Usage:
 
         central = BleCentral()
-        central.connect("GoraGateway_01B4EE")
+        central.connect("Peripheral_01B4EE")
         central.write_characteristic("2a00", b"hello")
         central.disconnect()
 

@@ -10,7 +10,7 @@ set -euo pipefail
 SSH_TARGET="${1:?Error: SSH address required. Usage: $0 <user@rpi_ip> <archive>}"
 ARCHIVE="${2:?Error: Archive file required. Usage: $0 <user@rpi_ip> <archive>}"
 RPI_USER="${SSH_TARGET%%@*}"
-REMOTE_DIR="/home/${RPI_USER}/gora-testing-tool/firmware"
+REMOTE_DIR="/home/${RPI_USER}/hil-test-tool/firmware"
 SSH_OPTS="-o ConnectTimeout=10 -o BatchMode=yes"
 SSH="ssh ${SSH_OPTS} ${SSH_TARGET}"
 

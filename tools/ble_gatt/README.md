@@ -34,16 +34,16 @@ desktop; a headless rig may need the user added to the `bluetooth` group.
 python tools/ble_gatt/ble_gatt.py --scan
 
 # Connect and explore interactively
-python tools/ble_gatt/ble_gatt.py --connect GoraGateway_01B4EE
+python tools/ble_gatt/ble_gatt.py --connect Peripheral_01B4EE
 ```
 
 ```
 BLE central. Type 'help' for commands, 'quit' to exit.
 ble> scan
-A8:E6:E8:36:32:4B  GoraGateway_01B4EE  rssi=-54
+A8:E6:E8:36:32:4B  Peripheral_01B4EE  rssi=-54
 88:49:2D:F9:4C:2C  (no name)  rssi=-81
-ble> connect GoraGateway_01B4EE
-connected to A8:E6:E8:36:32:4B  GoraGateway_01B4EE  rssi=-54
+ble> connect Peripheral_01B4EE
+connected to A8:E6:E8:36:32:4B  Peripheral_01B4EE  rssi=-54
 ble> services
   service 0000180a-0000-1000-8000-00805f9b34fb (Device Information)
     char 00002a29-0000-1000-8000-00805f9b34fb (Manufacturer Name String)  handle=12  [read]
@@ -80,7 +80,7 @@ expanded to the full 128-bit form (`180a` →
 | Encoding | Meaning | Example |
 | --- | --- | --- |
 | `hex` (default) | Raw bytes as hex digits; `:`, `-`, `_` and spaces ignored | `01ff`, `01:ff` |
-| `utf8` | The text itself, UTF-8 encoded | `GoraTest` |
+| `utf8` | The text itself, UTF-8 encoded | `TestValue` |
 | `uint8` | One byte | `42`, `0x2a` |
 | `uint16` | Two bytes, little-endian | `300` → `2c 01` |
 | `uint32` | Four bytes, little-endian | `70000` → `70 11 01 00` |
@@ -101,7 +101,7 @@ central = BleCentral(adapter="hci0", scan_timeout_s=8.0, connect_timeout_s=15.0)
 for device in central.discover():          # works without connecting
     print(device.describe())
 
-central.connect("GoraGateway_01B4EE")      # or "AA:BB:CC:DD:EE:FF"
+central.connect("Peripheral_01B4EE")      # or "AA:BB:CC:DD:EE:FF"
 
 for service in central.services():
     print(service.describe())
@@ -131,7 +131,7 @@ central.close()
 
 ```python
 with BleCentral() as central:
-    central.connect("GoraGateway_01B4EE")
+    central.connect("Peripheral_01B4EE")
     ...
 ```
 
@@ -212,7 +212,7 @@ heart_rate = ServiceSpec(
     ),
 )
 
-with BlePeripheral("GoraHRV_01", [heart_rate], adapter="hci0") as peripheral:
+with BlePeripheral("HrmSim_01", [heart_rate], adapter="hci0") as peripheral:
     peripheral.start()
     print(peripheral.describe())
 
@@ -255,7 +255,7 @@ whether the local name travels in the advertisement or the scan response, and
 it puts it in the **scan response** — a separate PDU. A central that will only
 match a peripheral advertising its name and a service UUID *together* therefore
 never matches it, with no error at either end. Building the payload here puts
-both in one PDU, which is verifiable: `build_advertising_data("GoraHRV_01",
+both in one PDU, which is verifiable: `build_advertising_data("HrmSim_01",
 ["180d"])` is exactly the 19 bytes a scanner reports as one advertisement.
 
 **A service UUID is advertised in its shortest form, deliberately.** A central

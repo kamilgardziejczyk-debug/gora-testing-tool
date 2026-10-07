@@ -6,7 +6,7 @@ set -euo pipefail
 #
 # - Runner mode: register this container as a GitHub Actions self-hosted
 #   runner for GH_REPO, then run it in the foreground. Workflow job steps
-#   (e.g. `run: python main.py -t scenarios/gateway.yml`) execute inside this
+#   (e.g. `run: python main.py -t scenarios/flash_esp32.yml`) execute inside this
 #   same container, since that's how a self-hosted runner works - no
 #   `docker exec` needed from outside.
 # - One-shot mode (default, unchanged): exec `python main.py "$@"`, same as

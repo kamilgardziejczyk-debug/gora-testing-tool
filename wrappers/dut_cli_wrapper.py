@@ -5,8 +5,8 @@ something on its console, this asks it a question over its Zephyr shell and
 checks the answer.
 
     - !DutCli:
-      name: "Gateway Reports Itself Online"
-      command: "gora status"
+      name: "Device Reports Itself Online"
+      command: "app status"
       validation: 'matches({reply}, "state:\s*connected")'
 
 `command` is what is typed at the shell; `validation` is a Python expression

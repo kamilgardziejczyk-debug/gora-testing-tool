@@ -97,12 +97,12 @@ class RegistryTestCase(unittest.TestCase):
 class StartParseTests(unittest.TestCase):
     def test_session_and_device_are_both_required(self):
         with self.assertRaisesRegex(ValueError, "'session' field is required"):
-            build(BleHrvSimStartWrapper, "!BleHrvSimStart\ndevice: GoraHRV_01")
+            build(BleHrvSimStartWrapper, "!BleHrvSimStart\ndevice: HrmSim_01")
         with self.assertRaisesRegex(ValueError, "'device' field is required"):
             build(BleHrvSimStartWrapper, "!BleHrvSimStart\nsession: hrv")
 
     def test_defaults_are_filled_in(self):
-        wrapper = build(BleHrvSimStartWrapper, "!BleHrvSimStart\nsession: hrv\ndevice: GoraHRV_01")
+        wrapper = build(BleHrvSimStartWrapper, "!BleHrvSimStart\nsession: hrv\ndevice: HrmSim_01")
         self.assertEqual(wrapper.bpm, 60.0)
         self.assertEqual(wrapper.interval_s, 1.0)
         self.assertIs(wrapper.contact, True)

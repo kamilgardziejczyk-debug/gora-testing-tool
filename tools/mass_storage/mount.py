@@ -1,7 +1,7 @@
 """Mounting, unmounting and ejecting the DUT's card as a real host would.
 
 The point of mounting rather than reading the raw blocks is that it exercises
-the firmware. The tracker hands its card to the host by unmounting it from its
+the firmware. The device hands its card to the host by unmounting it from its
 own filesystem and exposing it over SCSI, and takes it back in two distinct
 steps: an eject returns control to the ESP32, and only the later loss of VBUS
 makes it re-mount the card for itself. A raw-block reader triggers neither.
@@ -37,7 +37,7 @@ LSBLK_BIN = "lsblk"
 # Where a scenario's mounts live. Under /run because it is tmpfs on every
 # distribution this runs on, so a mountpoint left behind by a killed run does
 # not survive a reboot.
-DEFAULT_MOUNT_ROOT = Path("/run/gora")
+DEFAULT_MOUNT_ROOT = Path("/run/hil")
 
 DEFAULT_TIMEOUT_S = 30.0
 

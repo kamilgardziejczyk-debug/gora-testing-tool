@@ -16,11 +16,11 @@ wall clock was ever set:
 Two properties matter more than they look:
 
 *   It searches output captured **before** it runs, not only after. A DUT does
-    not wait to be asked - the gateway syncs its clock about 16 s into boot,
+    not wait to be asked - the device syncs its clock about 16 s into boot,
     which on a scenario that resets it early is several commands before
     anything reads for it. A wait-only check would sit out its whole timeout
     while the line it wanted was already on disk.
-*   A retry is not a failure. The gateway's first NTP query routinely fails
+*   A retry is not a failure. The device's first NTP query routinely fails
     with -11 (EAGAIN, DNS not yet usable after DHCP) and the next one succeeds,
     so this asserts a line eventually *appears*. Bound how long that may take
     with `timeout_s`; do not try to assert that a warning never appeared.
