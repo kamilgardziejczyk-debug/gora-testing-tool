@@ -45,8 +45,8 @@ class SendLineTests(unittest.TestCase):
 
     def test_sends_the_command_with_a_newline(self):
         self.logger._serial = FakeSerial()
-        self.logger.send_line("app mode start")
-        self.assertEqual(self.logger._serial.written, b"app mode start\n")
+        self.logger.send_line("app calibrate start")
+        self.assertEqual(self.logger._serial.written, b"app calibrate start\n")
 
     def test_refused_while_capture_is_paused(self):
         self.logger._serial = FakeSerial()

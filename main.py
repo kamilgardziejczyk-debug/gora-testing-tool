@@ -36,7 +36,7 @@ DEFAULT_REPORT_DIR = Path("results")
 
 
 def parse_args() -> argparse.Namespace:
-    argument_parser = argparse.ArgumentParser(description="HIL Testing Tool")
+    argument_parser = argparse.ArgumentParser(description="Gora testing tool")
     argument_parser.add_argument(
         "-t",
         "--test",

@@ -138,15 +138,15 @@ class AdvertisingPayloadTests(unittest.TestCase):
     def test_payload_matches_what_a_scanner_reported(self):
         """Flags, the 16-bit UUID list, then the complete local name."""
         self.assertEqual(
-            build_advertising_data("HrmSim_01", ["180d"]).hex(),
-            "02010603030d180b09" + b"HrmSim_01".hex(),
+            build_advertising_data("GoraHRV_01", ["180d"]).hex(),
+            "02010603030d180b09" + b"GoraHRV_01".hex(),
         )
 
     def test_the_name_and_the_uuid_share_one_payload(self):
         """The whole point: a central needing both in one PDU must see both."""
-        data = build_advertising_data("HrmSim_01", ["180d"])
+        data = build_advertising_data("GoraHRV_01", ["180d"])
         self.assertIn(bytes([0x03, 0x03, 0x0D, 0x18]), data)          # UUID list
-        self.assertIn(bytes([0x0B, 0x09]) + b"HrmSim_01", data)      # complete name
+        self.assertIn(bytes([0x0B, 0x09]) + b"GoraHRV_01", data)      # complete name
 
     def test_flags_come_first(self):
         """A Flags structure is expected at the head of the payload."""
@@ -154,7 +154,7 @@ class AdvertisingPayloadTests(unittest.TestCase):
 
     def test_every_structure_declares_its_own_length(self):
         """A malformed length byte makes the kernel reject the whole payload."""
-        data = build_advertising_data("HrmSim_01", ["180d", "180f"])
+        data = build_advertising_data("GoraHRV_01", ["180d", "180f"])
         index = 0
         while index < len(data):
             length = data[index]
@@ -168,7 +168,7 @@ class AdvertisingPayloadTests(unittest.TestCase):
         self.assertIn(bytes.fromhex(vendor.replace("-", ""))[::-1], data)
 
     def test_size_is_measured_from_the_real_payload(self):
-        for name in ("", "X", "HrmSim_01", "X" * 22):
+        for name in ("", "X", "GoraHRV_01", "X" * 22):
             self.assertEqual(
                 advertising_data_size(name, ["180d"]), len(build_advertising_data(name, ["180d"]))
             )

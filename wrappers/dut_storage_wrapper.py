@@ -9,11 +9,11 @@ r"""!DutStorage - mount the DUT's SD card over USB and assert on what is on it.
       name: "Card Holds Today's Log"
       action: list
       path: "/logs"
-      validation: "'device-2026-08-18.log' in {files}"
+      validation: "'tracker-2026-08-18.log' in {files}"
 
 The card is mounted the way any host would mount it rather than read as raw
 blocks, because the firmware's hand-off of the card is itself under test. The
-device gives the card to the host by unmounting it from its own filesystem,
+tracker gives the card to the host by unmounting it from its own filesystem,
 and takes it back in two steps: an eject returns control to the ESP32, and
 only the later loss of VBUS makes it re-mount the card for its own use.
 

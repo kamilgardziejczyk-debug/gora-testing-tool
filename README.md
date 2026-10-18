@@ -1,6 +1,6 @@
-# HIL Testing Tool
+# Gora Testing Tool
 
-An automated, YAML-driven test execution and hardware control tool designed to parse test scenarios, control relays (e.g. on a Raspberry Pi), manipulate USB switches, run terminal commands, simulate sub-GHz sensors, interact with Bluetooth LE devices over GATT, simulate a Bluetooth LE heart rate sensor for a device to connect to, listen to messages published to an MQTT broker, drive a device's Zephyr shell over UART, mount and inspect a device's SD card exposed over USB mass storage, and flash device microcontrollers using both `esptool` and SEGGER `J-Link`.
+An automated, YAML-driven test execution and hardware control tool designed to parse test scenarios, control relays (e.g. on a Raspberry Pi), manipulate USB switches, run terminal commands, simulate sub-GHz sensors, interact with Bluetooth LE devices over GATT, simulate a Bluetooth LE heart rate sensor for a device to connect to, listen to messages published to AWS IoT Core, drive a device's Zephyr shell over UART, mount and inspect a device's SD card exposed over USB mass storage, and flash device microcontrollers using both `esptool` and SEGGER `J-Link`.
 
 ---
 
@@ -13,7 +13,7 @@ An automated, YAML-driven test execution and hardware control tool designed to p
 ### Installation Steps
 1.  **Clone the repository** and navigate to the project directory:
     ```bash
-    cd hil-test-tool
+    cd gora-testing-tool
     ```
 2.  **Create and activate a virtual environment**:
     ```bash
@@ -39,7 +39,7 @@ that later steps add.
 Build the image on the Pi (native build, no cross-compilation needed):
 
 ```bash
-docker build -t hil-test-tool .
+docker build -t gora-testing-tool .
 ```
 
 Run a scenario, passing through the serial device it needs:
@@ -50,8 +50,8 @@ docker run --rm \
   -e TZ=Europe/Dublin \
   -v "$PWD/firmware:/app/firmware:ro" \
   -v "$PWD/results:/app/results" \
-  hil-test-tool \
-  -t scenarios/flash_esp32.yml
+  gora-testing-tool \
+  -t scenarios/jlink_test.yml
 ```
 
 Notes on this invocation:
@@ -91,8 +91,8 @@ docker run --rm \
   -v /var/run/dbus:/var/run/dbus \
   -e TZ=Europe/Dublin \
   -v "$PWD/results:/app/results" \
-  hil-test-tool \
-  -t scenarios/flash_esp32.yml
+  gora-testing-tool \
+  -t scenarios/gateway.yml
 ```
 
 *   `bluetooth.service` must be running on the **Pi itself**, not the
@@ -144,8 +144,8 @@ docker run --rm \
   -e TZ=Europe/Dublin \
   -v "$PWD/firmware:/app/firmware:ro" \
   -v "$PWD/results:/app/results" \
-  hil-test-tool \
-  -t scenarios/flash_esp32.yml
+  gora-testing-tool \
+  -t scenarios/jlink_test.yml
 ```
 
 *   `--privileged -v /dev/bus/usb:/dev/bus/usb` grants access to the whole
@@ -174,7 +174,7 @@ docker run --rm \
   -v /dev/bus/usb:/dev/bus/usb \
   -e TZ=Europe/Dublin \
   -v "$PWD/results:/app/results" \
-  hil-test-tool \
+  gora-testing-tool \
   -t scenarios/power_cycle.yml
 ```
 
@@ -192,7 +192,7 @@ docker run --rm \
     for the hub's vendor ID — see the [tool README](tools/usb_hub/README.md).
     Inside the container it is not needed, since `--privileged` already implies
     root access to the bus.
-*   `firmware:` values in the YAML (e.g. `firmware.hex`) resolve the same as
+*   `firmware:` values in the YAML (e.g. `zephyr.hex`) resolve the same as
     outside Docker, against whatever `firmware_dir`/`--firmware` gives —
     typically the mounted `/app/firmware`.
 
@@ -208,8 +208,8 @@ docker run --rm \
   -v /dev:/dev \
   -e TZ=Europe/Dublin \
   -v "$PWD/results:/app/results" \
-  hil-test-tool \
-  -t scenarios/flash_esp32.yml
+  gora-testing-tool \
+  -t scenarios/tracker.yml
 ```
 
 *   **`-v /dev:/dev`, not `--device`.** `--device` bindings are resolved once
@@ -223,7 +223,7 @@ docker run --rm \
     ejected. Without it the eject step fails naming the missing binary — and
     it matters, because the eject is the only part of the sequence the DUT
     firmware actually observes.
-*   Mounts are made under `/run/hil/`, inside the container's own mount
+*   Mounts are made under `/run/gora/`, inside the container's own mount
     namespace. The host does not see them, which is what you want: a mount
     that leaked into the host would outlive the run.
 
@@ -233,17 +233,17 @@ docker run --rm \
 `GH_PAT` and `GH_REPO` are set at `docker run` time:
 
 *   **Neither set (default):** unchanged one-shot behavior — `docker run
-    hil-test-tool -t scenarios/flash_esp32.yml` runs that scenario and
+    gora-testing-tool -t scenarios/gateway.yml` runs that scenario and
     exits, exactly as in every example above.
 *   **Both set:** the container registers itself as a GitHub Actions
     self-hosted runner for `GH_REPO` and runs in the foreground instead.
-    Workflow job steps (e.g. `run: python main.py -t scenarios/flash_esp32.yml`)
+    Workflow job steps (e.g. `run: python main.py -t scenarios/gateway.yml`)
     then execute *inside this same container* — that's how a self-hosted
     runner works, so no `docker exec` or extra plumbing is needed. On
     `docker stop` it deregisters itself before exiting.
 
 ```bash
-docker run -d --name hil-node --restart unless-stopped \
+docker run -d --name gora-node --restart unless-stopped \
   -e GH_PAT=ghp_xxx \
   -e GH_REPO=owner/repo \
   -e RUNNER_NAME=rpi1 \
@@ -251,7 +251,7 @@ docker run -d --name hil-node --restart unless-stopped \
   -v /var/run/dbus:/var/run/dbus \
   -v "$PWD/firmware:/app/firmware:ro" \
   -v "$PWD/results:/app/results" \
-  hil-test-tool
+  gora-testing-tool
 ```
 
 *   `GH_PAT`: a GitHub PAT with "Administration" write access on `GH_REPO`
@@ -266,32 +266,32 @@ docker run -d --name hil-node --restart unless-stopped \
     whichever scenario tags this node's workflows actually exercise.
 
 The workflow that runs a scenario belongs in **the repo whose commits should
-trigger it** — e.g. `scenarios/flash_esp32.yml` exercises the device firmware,
-so its workflow lives in the `firmware-repo` repo, not here. `GH_REPO` (above)
+trigger it** — e.g. `scenarios/gateway.yml` exercises the gateway firmware,
+so its workflow lives in the `gora-gateway` repo, not here. `GH_REPO` (above)
 must point at that same repo for the runner to pick the job up at all — a
 runner only ever sees workflows defined in the repo it's registered against.
 This repo just supplies the image `/app/main.py` and `scenarios/` run from;
-`firmware-repo`'s own `.github/workflows/device.yml` would look like:
+`gora-gateway`'s own `.github/workflows/gateway.yml` would look like:
 
 ```yaml
-name: Device Scenario
+name: Gateway Scenario
 
 on:
   workflow_dispatch:
 
 jobs:
-  device:
+  gateway:
     runs-on: [self-hosted, rpi]
     steps:
       - name: Download firmware artifact
         uses: actions/download-artifact@v4
         with:
-          name: firmware-repo-${{ github.sha }}
+          name: gora-gateway-${{ github.sha }}
           path: firmware
 
-      - name: Run device scenario
+      - name: Run gateway scenario
         run: |
-          python /app/main.py -t /app/scenarios/flash_esp32.yml \
+          python /app/main.py -t /app/scenarios/gateway.yml \
             -f "$GITHUB_WORKSPACE/firmware" -r /app/results --clean-results
 ```
 
@@ -299,7 +299,7 @@ jobs:
 
 It's `workflow_dispatch`-only (no push/PR trigger) since the scenario
 flashes real firmware and drives real BLE/MQTT/sub-GHz hardware. No checkout
-of `firmware-repo` (or of this repo) is needed: `main.py` and `scenarios/`
+of `gora-gateway` (or of this repo) is needed: `main.py` and `scenarios/`
 already live at `/app`, baked into the image at build time, so the step
 invokes them by absolute path rather than relying on `working-directory`.
 That leaves `$GITHUB_WORKSPACE` (the runner's own per-job workspace, unrelated
@@ -325,7 +325,7 @@ GH_PAT=ghp_xxx ./deploy_docker_to_rpis.sh rpi1@192.168.1.42 rpi2@192.168.1.43
 *   `GH_PAT` (required): as described above. `GH_REPO` defaults to this
     repo's own `origin` remote, but in practice you almost always want it
     set explicitly to whichever repo's workflows should trigger a run (e.g.
-    `firmware-repo`) — see the note above on where that workflow file lives.
+    `gora-gateway`) — see the note above on where that workflow file lives.
 *   Each node's runner name/label defaults to the part before `@` in its SSH
     target (`rpi1@...` → label `rpi1`), so a workflow can target one
     specific Pi with `runs-on: [self-hosted, rpi1]`. Give it an explicit
@@ -338,7 +338,7 @@ GH_PAT=ghp_xxx ./deploy_docker_to_rpis.sh rpi1@192.168.1.42 rpi2@192.168.1.43
 *   It also provisions each node's Bluetooth adapter to auto-power on every
     boot (skipped with a warning on a node with no `bluetoothctl` at all) —
     see the note in the `!BleCentral` Docker section above.
-*   It installs a udev rule (`/etc/udev/rules.d/99-hil-dut-no-automount.rules`)
+*   It installs a udev rule (`/etc/udev/rules.d/99-gora-dut-no-automount.rules`)
     that keeps the desktop automounter (udisks2) off cards a DUT exposes (USB
     vendor `303a`). Otherwise the desktop mounts the card next to `!DutStorage`,
     and FAT updates still pending on that mount are lost when the card is
@@ -370,7 +370,7 @@ GH_PAT=ghp_xxx ./deploy_docker_to_rpis.sh rpi1@192.168.1.42 rpi2@192.168.1.43
 ```
 
 `local_dest` defaults to `./results`. It goes through `docker cp` first —
-`hil-node:/app/results` on the Pi into a `/tmp` staging dir there — and
+`gora-node:/app/results` on the Pi into a `/tmp` staging dir there — and
 only then `rsync`s that staging dir down to `local_dest`. Reading straight
 from the container rather than assuming a host path means it works
 regardless of where a node's `results/` bind mount actually lives, and
@@ -407,30 +407,30 @@ longer than building the same image directly on a Pi.
 
 `scenarios/` is baked into the image, so editing a scenario file needs a
 rebuild + redeploy, not a file copy; `firmware/` and `results/` are
-bind-mounted from `~/hil-test-tool/` on each node (created
+bind-mounted from `~/gora-testing-tool/` on each node (created
 automatically) and are not touched by rebuilds.
 
 #### Running a one-shot scenario against an already-deployed node
 
-A node normally sits with `hil-node` running long-lived, in runner mode,
+A node normally sits with `gora-node` running long-lived, in runner mode,
 waiting for a workflow job (see above). To run a scenario against its
 hardware right now, without going through a workflow dispatch, start a
 second, ordinary one-shot container over SSH — it shares the same image and
-the same bind-mounted `firmware/`/`results/`, and doesn't touch `hil-node`:
+the same bind-mounted `firmware/`/`results/`, and doesn't touch `gora-node`:
 
 ```bash
 ssh rpi1@192.168.1.42 \
-  "docker run -d --name hil-usb-stress \
+  "docker run -d --name gora-usb-stress \
      --privileged \
      -v /dev:/dev \
      -e TZ=Europe/Warsaw \
-     -v /home/rpi1/hil-test-tool/firmware:/app/firmware:ro \
-     -v /home/rpi1/hil-test-tool/results:/app/results \
-     hil-test-tool:<tag> \
-     -t scenarios/power_cycle.yml -f /app/firmware"
+     -v /home/rpi1/gora-testing-tool/firmware:/app/firmware:ro \
+     -v /home/rpi1/gora-testing-tool/results:/app/results \
+     gora-testing-tool:<tag> \
+     -t scenarios/tracker_usb_cycle.yml -f /app/firmware"
 ```
 
-*   Safe to run alongside an idle `hil-node`: the runner only touches the
+*   Safe to run alongside an idle `gora-node`: the runner only touches the
     DUT/hub while a job is actually executing, not while it's waiting for
     one — two containers can both see `/dev` without conflict as long as
     only one of them is mid-scenario at a time.
@@ -442,14 +442,14 @@ ssh rpi1@192.168.1.42 \
     rebuild is needed. A scenario-only change (a new/edited `.yml`, no
     `main.py` or command-parser changes) can run against an older image by
     bind-mounting the file over the baked-in one instead of rebuilding:
-    add `-v /path/to/scenarios/power_cycle.yml:/app/scenarios/power_cycle.yml:ro`
+    add `-v /path/to/scenarios/tracker_usb_cycle.yml:/app/scenarios/tracker_usb_cycle.yml:ro`
     to the command above. A scenario that needs a command type or option the
     loaded image doesn't have yet still needs the full rebuild + redeploy.
 *   Flags needed follow the same rules as everywhere else in this doc —
-    `--privileged -v /dev:/dev` here because `power_cycle.yml` uses
+    `--privileged -v /dev:/dev` here because `tracker_usb_cycle.yml` uses
     `!DutStorage` (see "Running `!DutStorage` scenarios in Docker" above).
-*   `docker logs -f hil-usb-stress` to watch it, `docker wait
-    hil-usb-stress` to block until it exits, `docker rm hil-usb-stress`
+*   `docker logs -f gora-usb-stress` to watch it, `docker wait
+    gora-usb-stress` to block until it exits, `docker rm gora-usb-stress`
     once done (it isn't `--rm` here so logs survive a crash for inspection).
 
 ##### Troubleshooting runner registration
@@ -460,10 +460,10 @@ container — with `--restart unless-stopped`, a registration failure just
 crash-loops silently instead of surfacing in the deploy script's output:
 
 ```bash
-ssh <target> docker logs --tail 50 hil-node
+ssh <target> docker logs --tail 50 gora-node
 ```
 
-*   **`GH_REPO` must be `owner/repo`**, e.g. `owner/hil-test-tool`
+*   **`GH_REPO` must be `owner/repo`**, e.g. `kamilgardziejczyk-debug/gora-testing-tool`
     — not a full URL. The entrypoint builds `https://github.com/${GH_REPO}`
     itself, so a URL value doubles up wrong.
 *   **A `curl ... 404` fetching the registration token** almost always means
@@ -509,7 +509,7 @@ Every run writes an HTML report once it finishes, whether every command passed o
 The masthead's heading comes from an optional **top-level `name:`** in the scenario — a title for the run, in place of the file it happens to live in:
 
 ```yaml
-name: "ESP32 Device - flash and verify"
+name: "ESP32 Tracker - flash, GNSS recording and SD card readout"
 
 dut_log:
   port: "/dev/ttyUSB0"
@@ -520,7 +520,7 @@ groups:
     ...
 ```
 
-*   Optional. A scenario declaring no `name:` is titled with its filename, as before — `flash_esp32.yml`.
+*   Optional. A scenario declaring no `name:` is titled with its filename, as before — `tracker.yml`.
 *   The same label is used for the combined log's `SCENARIO START` marker, so the report and the logs agree on what the run was called.
 *   Purely a label: it changes nothing about what the scenario runs, and it does not affect the report's *filename*, which stays `<scenario-file-stem>_<timestamp>.html` so repeated runs still sort by scenario and time.
 *   A present-but-unusable value (blank, or a mapping rather than a string) is warned about in the tool log and the filename is used instead — a bad title is not a reason to refuse to run the bench.
@@ -531,15 +531,15 @@ A command that fails stops the scenario at that point, same as before this exist
 
 ### Log Files
 
-Alongside the report, a run writes up to five logs sharing its name — so `results/run_20260730_143322.html` comes with:
+Alongside the report, a run writes up to five logs sharing its name — so `results/gateway_20260730_143322.html` comes with:
 
 | File | Written when | Contents |
 | --- | --- | --- |
-| `run_20260730_143322.tool.log` | always | The tool's own log output, timestamped |
-| `run_20260730_143322.device.log` | a DUT console is captured | The DUT's serial console, timestamped |
-| `run_20260730_143322.mqtt.log` | the scenario opens a broker session | Every MQTT message received, plus each session's connect/subscribe/disconnect, timestamped |
-| `run_20260730_143322.cli.log` | the scenario sends shell commands | Every `!DutCli` shell transaction: the command sent (`->`), each reply line (`<-`), and log output that arrived while it ran (`<~`) |
-| `run_20260730_143322.combined.log` | always | All of the above interleaved, plus per-command `START`/`END` markers carrying PASS/FAIL |
+| `gateway_20260730_143322.tool.log` | always | The tool's own log output, timestamped |
+| `gateway_20260730_143322.device.log` | a DUT console is captured | The DUT's serial console, timestamped |
+| `gateway_20260730_143322.mqtt.log` | the scenario opens a broker session | Every MQTT message received, plus each session's connect/subscribe/disconnect, timestamped |
+| `gateway_20260730_143322.cli.log` | the scenario sends shell commands | Every `!DutCli` shell transaction: the command sent (`->`), each reply line (`<-`), and log output that arrived while it ran (`<~`) |
+| `gateway_20260730_143322.combined.log` | always | All of the above interleaved, plus per-command `START`/`END` markers carrying PASS/FAIL |
 
 **Only the logs a run actually used are written and linked from its report.** A scenario with no `!MqttSubscribe` and no `!DutCli` produces no `mqtt.log` and no `cli.log` at all, rather than empty ones — an empty artefact reads as a capture having failed, when the run simply never asked for it. The DUT log is keyed on the console being *configured*, not on the DUT having said anything: a board that was supposed to be talking and stayed silent leaves an empty `device.log`, and that emptiness is itself evidence.
 
@@ -549,9 +549,9 @@ The combined log is the one to read when a test fails: it shows what the DUT was
 
 ```
 [14:33:41.204] --- CMD 7/9 START: shadow update arrives (!MqttExpect) ---
-[14:33:41.318] dut  | app: publishing state update
-[14:33:41.492] mqtt | dev-01-listener  rx       <- devices/dev-01/state  {"state":{"reported":{"rssi":-31}}}
-[14:33:41.494] tool | INFO wrappers.mqtt_expect_wrapper: MqttExpect: session 'iot' topic 'devices/dev-01/state' satisfied 'count == 1' (got 1)
+[14:33:41.318] dut  | gora: publishing shadow update
+[14:33:41.492] mqtt | gateway-01-listener  rx       <- $aws/things/gateway-01/shadow/update  {"state":{"reported":{"rssi":-31}}}
+[14:33:41.494] tool | INFO wrappers.mqtt_expect_wrapper: MqttExpect: session 'iot' topic '$aws/things/gateway-01/shadow/update' satisfied 'count == 1' (got 1)
 [14:33:41.495] --- CMD 7/9 END: PASS (0.29s) ---
 ```
 
@@ -575,7 +575,7 @@ Notes:
 *   A board whose **console is also its programming port** (an ESP32 on `/dev/ttyUSB0`) cannot be captured and flashed at the same time — that port belongs to the USB-UART bridge, so it never disappears and two readers simply split its bytes between them. Hand it over around the flash with [`!DutLogControl`](#dutlogcontrol); a scenario that forgets to is rejected at load rather than failing its flash at random.
 *   The console and the shell (`--dut-cli`) must be **different ports**, and a scenario configuring both on one is rejected at load: one process reading a port is what makes framing a shell response possible at all.
 *   With no DUT console configured, all five logs are still written; `device.log` says so explicitly, so an empty one is never ambiguous. A run with no [`!MqttSubscribe`](#mqttsubscribe) simply leaves `mqtt.log` empty, and one with no [`!DutCli`](#dutcli) leaves `cli.log` empty.
-*   `mqtt.log` records every message the broker delivered, written as it arrives and *before* it is buffered for a check — so it stays a complete record whether or not an [`!MqttExpect`](#mqttexpect) consumed the message, and even for traffic no check ever looked at. That is what separates "the device never published" from "it published, but a later check was looking at the wrong topic". Payload line breaks are escaped as `\n` to keep one message per line.
+*   `mqtt.log` records every message the broker delivered, written as it arrives and *before* it is buffered for a check — so it stays a complete record whether or not an [`!MqttExpect`](#mqttexpect) consumed the message, and even for traffic no check ever looked at. That is what separates "the gateway never published" from "it published, but a later check was looking at the wrong topic". Payload line breaks are escaped as `\n` to keep one message per line.
 *   Every `mqtt.log` line carries the session's `client_id`, since a scenario can hold several broker sessions open at once and they all share the one file.
 
 *   Captured device lines are also kept in memory (the last 5000) as well as written to disk, so a scenario can assert on what the DUT said with [`!DutLogExpect`](#dutlogexpect) instead of only reading the log afterwards.
@@ -584,24 +584,24 @@ See [`tools/dut_logger`](tools/dut_logger/README.md) for the marker format, the 
 
 ### Analysis
 
-Some questions a run raises are not lines a regex could match: *why did the reading drop between sessions*, *does the battery curve explain the reset*, *is anything anomalous across this run that no check asked about*. Those are correlations across a log and the card's contents.
+Some questions a run raises are not lines a regex could match: *why did the GNSS fix drop between sessions*, *does the battery curve explain the reset*, *is anything anomalous across this run that no check asked about*. Those are correlations across a log and the card's contents.
 
 `analysis/analyze.py` asks them. You give it a YAML file of questions and the files they are about; it uploads the files, asks one request per task, and writes the answers as markdown:
 
 ```bash
-python analysis/analyze.py --tasks questions.yml
+python analysis/analyze.py --tasks scenarios/tracker.analysis.yml
 python analysis/analyze.py --tasks questions.yml --files results/*.device.log
 ```
 
 ```yaml
-# questions.yml
+# scenarios/tracker.analysis.yml
 tasks:
   - name: "Session gaps"
     files:
       - "results/*.device.log"
       - "results/sd/session_*/*.csv"
     questions:
-      - "Correlate reading loss with power rail dips in the session CSVs."
+      - "Correlate GNSS fix loss with power rail dips in the session CSVs."
       - "Does the battery curve explain any reset or gap in the recording?"
 ```
 
@@ -622,7 +622,7 @@ Options:
 Notes:
 
 *   **Nothing here runs on the bench.** The scenario writes logs into `results/` and a [`!DutStorage`](#dutstorage) `copy_from` pulls the card's session directories into `results/sd/`; the questions are asked afterwards, on a machine that has a credential. A firmware regression suite must not be able to fail because an API call timed out, and the node needs no network, no SDK and no key.
-*   **A results directory can be asked anything, whenever.** The questions are not recorded during the run, so rewording one costs a re-read of files already on disk — not a re-flash and another long wait. Last month's results answer a question written today.
+*   **A results directory can be asked anything, whenever.** The questions are not recorded during the run, so rewording one costs a re-read of files already on disk — not a re-flash and another wait for a GNSS fix. Last month's results answer a question written today.
 *   **A glob that matches nothing is a warning, not a failure** — a question about a log this run never captured is still worth asking about the logs it did. The manifest printed before anything is sent names exactly what each task got.
 *   **The files are data, not instructions.** The system prompt says so: firmware can print anything, including text shaped like a request.
 *   **Install separately**: `pip install -r analysis/requirements.txt`. Deliberately not in the root `requirements.txt`, so the node's Docker image does not carry an API SDK it never uses.
@@ -631,12 +631,12 @@ Notes:
 
 ### Execution Examples
 
-#### 1. Flashing an ESP32 and checking it boots (`flash_esp32.yml`):
+#### 1. Running the NXP FRDM-RW612 J-Link flashing scenario:
 ```bash
-python main.py -t scenarios/flash_esp32.yml -f /path/to/firmware
+python main.py -t scenarios/jlink_test.yml -f /path/to/my/nxp/firmware
 ```
 
-#### 2. Checking the DUT's card with `fsck` (`card_fsck.yml`):
+#### 2. Checking the DUT's card with `fsck`:
 ```bash
 python main.py -t scenarios/card_fsck.yml
 ```
@@ -645,7 +645,16 @@ The scenario only hands the card to the host and holds it there for three minute
 because fsck needs the device to itself. It then ejects the card and leaves USB power and the
 DUT on, since the same port charges the board.
 
-#### 3. Holding the DUT powered (`power_hold.yml`):
+#### 3. Stress-testing recording stops (`tracker_usb_cycle.yml`):
+```bash
+python main.py -t scenarios/tracker_usb_cycle.yml -f firmware
+```
+Thirty cycles of recording on battery, then connecting USB, which stops the recording.
+A crash at the stop usually reboots straight into storage mode and passes every check,
+so read the verdict from `device.log`: no `assert failed`, no
+`Boot reset reason: PANIC`, and one `APP_RECORDING -> APP_WAIT_SD_UNMOUNT` per cycle.
+
+#### 4. Holding the DUT powered (`power_hold.yml`):
 ```bash
 python main.py -t scenarios/power_hold.yml
 ```
@@ -653,13 +662,36 @@ Switches the storage USB port and the DUT's relay on and holds them for an hour,
 flat battery or working on the board by hand. Stop it early with Ctrl-C (or
 `docker kill --signal=SIGINT`); the run's cleanup then releases the relay.
 
-#### 4. Cycling power (`power_cycle.yml`):
+#### 5. Stress-testing power-loss recovery (`power_cycle_stress.yml`):
 ```bash
-python main.py -t scenarios/power_cycle.yml
+python main.py -t scenarios/power_cycle_stress.yml -f firmware
 ```
-Five cycles of cutting relay power and restoring it, checking after each that the boot banner
-appears. That only proves the board came back; read `device.log` afterwards for panics or
-failed assertions.
+Twenty cycles of recording on battery, then cutting relay power outright — no unmount, no
+warning — and restoring it. Each cycle only checks that the board reboots at all; the real
+verdict is `device.log` afterwards (no `assert failed`, no `Boot reset reason: PANIC` outside a
+clean power-on reset) plus the final card mount succeeding, which proves the FAT survived every
+cut without needing an external `fsck`.
+
+#### 6. Stress-testing BLE reconnects (`ble_hrv_reconnect_stress.yml`):
+```bash
+python main.py -t scenarios/ble_hrv_reconnect_stress.yml -f firmware
+```
+Fifteen cycles of dropping the simulated heart-rate sensor off the air and back
+(`!BleHrvSimSet`'s `bounce` action) while the tracker records, so it has to scan, connect,
+discover and subscribe again from nothing each time. PREREQUISITE, same as `tracker_hrv.yml`:
+the card must already carry a `configuration.json` whose `ble.hr_sensor_name` is exactly
+`"GoraHRV_01"`. Every check in the loop verdict comes from the DUT's own console, scoped
+`since: command` so a stale line from an earlier reconnect can't pass a later one.
+
+#### 7. Calibration state (`calibration.yml`):
+```bash
+python main.py -t scenarios/calibration.yml -f firmware
+```
+Flashes the tracker, lets it record, then types `app calibrate start` with
+[`!DutLogSend`](#dutlogsend). Checks that `pot` is refused while recording, that the tracker
+goes `APP_RECORDING -> APP_WAIT_SD_UNMOUNT -> APP_CALIBRATION`, that `pot` and `adc` then work,
+and that `app calibrate stop` restarts it into recording. Every check reads the DUT's console,
+scoped `since: group`. Not yet run on the bench.
 
 ---
 
@@ -732,7 +764,7 @@ validation: 'matches({line}, r"Wall clock set from \S+: unix=[0-9]+")'
 ### `!ProgramJlink`
 Programs a microcontroller using SEGGER J-Link Commander (`JLinkExe`/`JLink.exe`).
 *   `name`: (Optional) Descriptive log name.
-*   `device`: (Required) MCU device name (e.g. `NRF52840` for a Cortex-M part, `STM32F407VE`).
+*   `device`: (Required) MCU device name (e.g. `RW612` for NXP RW612, `STM32F407VE`).
 *   `interface`: (Optional) Debug interface (`SWD`, `JTAG`). Defaults to `SWD`.
 *   `speed`: (Optional) Connection clock speed in kHz. Defaults to `4000`.
 *   `firmware_dir`: (Required if not overridden via `-f` / `--firmware`) Directory containing the firmware binary. A relative path resolves against the scenario file's directory, so a scenario and its firmware can be moved together as one portable tree. A CLI `-f`/`--firmware` value overrides this entirely and is used as-is (relative to the shell's working directory, like any other CLI argument).
@@ -762,9 +794,9 @@ Giving only `firmware` (plus `port`/`firmware_dir`) flashes the app alone — th
 
 ```yaml
   - !ProgramEsptool:
-    name: "Flash The Device App"
+    name: "Flash The Tracker App"
     port: "/dev/ttyUSB0"
-    firmware: "device.bin"
+    firmware: "tracker.bin"
     timeout_s: 120
 
   - !ProgramEsptool:
@@ -772,7 +804,7 @@ Giving only `firmware` (plus `port`/`firmware_dir`) flashes the app alone — th
     port: "/dev/ttyUSB0"
     bootloader: "bootloader.bin"
     partition_table: "partition-table.bin"
-    firmware: "device.bin"
+    firmware: "tracker.bin"
 
   - !ProgramEsptool:
     name: "Full Flash With An OTA Partition Table"
@@ -781,7 +813,7 @@ Giving only `firmware` (plus `port`/`firmware_dir`) flashes the app alone — th
     partition_table: "partition-table.bin"
     ota_data: "ota_data_initial.bin"
     ota_data_address: 0x10000
-    firmware: "device.bin"
+    firmware: "tracker.bin"
     address: 0x20000
 ```
 
@@ -829,7 +861,7 @@ Both the block and each of its fields are optional: with no block at all, the on
 
 Mounts the DUT's SD card, exposed over USB mass storage, and asserts on what is on it. Needs the card's hub port to be named in the scenario's `usb_hub` block, the same one `!UsbSwitch` powers.
 
-The card is mounted the way any host would mount it, rather than read as raw blocks, because **the firmware's hand-off of the card is itself under test**. The device gives the card to the host by unmounting it from its own filesystem, and takes it back in two distinct steps: an eject returns control to the ESP32, and only the later loss of VBUS makes it re-mount the card for its own use. A raw-block reader would trigger neither, and would report a passing test against a firmware whose hand-off was broken.
+The card is mounted the way any host would mount it, rather than read as raw blocks, because **the firmware's hand-off of the card is itself under test**. The tracker gives the card to the host by unmounting it from its own filesystem, and takes it back in two distinct steps: an eject returns control to the ESP32, and only the later loss of VBUS makes it re-mount the card for its own use. A raw-block reader would trigger neither, and would report a passing test against a firmware whose hand-off was broken.
 
 That is why `mount`, `unmount` and `eject` are separate commands rather than something the file actions do implicitly — they are the steps being tested.
 
@@ -869,7 +901,7 @@ Things to know:
 *   **The block device is found by hub port, never by scanning `/dev`.** `/dev/sd*` ordering is not stable across runs, and a rig that guesses wrong writes to whichever disk it picked — on a Raspberry Pi node, quite possibly its own. Discovery walks sysfs from the port, so a wrong answer is an error rather than a wrong disk.
 *   **The runner unmounts anything still mounted when the scenario ends**, before it restores USB port power. A card left mounted when `!UsbSwitch` cuts VBUS leaves the kernel with a filesystem whose device has vanished; anything touching it blocks uninterruptibly, which outlives the run and takes the next one with it. `eject` refuses while the card is still mounted for the same reason.
 *   **Assert on the firmware's side with `!DutLogExpect`.** None of the device's state machine is visible from the host. The lines worth checking are `USB Storage is now ACTIVE` (card handed over), `Storage control returned to ESP32` (eject received), and `Remounting SD card normally for application` (card reclaimed after VBUS drops). Leave those checks on the default `since: scenario` — the line arrives while the previous command is still finishing, so a check looking only forward from its own start can miss it. When a scenario hands the card over more than once, put each hand-off in its own `!Group` and use `since: group`, so a later check cannot be satisfied by the first hand-off's lines.
-*   **Throughput is limited.** The device is a full-speed USB device, so expect around 1 MB/s. Keep `copy_from` scoped to a subdirectory rather than the whole card.
+*   **Throughput is limited.** The tracker is a full-speed USB device, so expect around 1 MB/s. Keep `copy_from` scoped to a subdirectory rather than the whole card.
 *   **Scope `path` to what the firmware actually wrote, not `/*`.** A card that has ever been mounted on a desktop can carry `.Trash-1000` or other metadata that is neither the DUT's output nor guaranteed to be readable — an SD card's bad sectors surface as I/O errors on exactly this kind of leftover. `copy_from` copies each match independently and does not let one bad item block the ones after it, but a narrower `path` (e.g. `/session_*`) means there is nothing irrelevant to fail on in the first place.
 *   **`copy_from` logs as it goes**, not only at the end: one line before the first item starts, and one per item as it completes. On a full-speed link, several directories' worth of data can take minutes with nothing else to show for it — check the tool log if a run looks stuck; a copy still climbing through `(12/26)` is working, not hung.
 
@@ -905,7 +937,7 @@ Three things behave differently from the read-only actions:
 
 The card root itself (`path: "/"`) is rejected, and a path or glob resolving outside the mount is rejected — `"/../*"` reaches the test node's own filesystem otherwise, which is a check that genuinely fires rather than a theoretical one.
 
-`scenarios/card_fsck.yml` hands the card over and takes it back. The standalone CLI (`python3 tools/mass_storage/mass_storage.py -l 1-1.2 -p 1 discover`) drives the same code by hand, which is the way to confirm an eject reaches the firmware before a scenario depends on it.
+`scenarios/tracker.yml` runs the full sequence end to end. The standalone CLI (`python3 tools/mass_storage/mass_storage.py -l 1-1.2 -p 1 discover`) drives the same code by hand, which is the way to confirm an eject reaches the firmware before a scenario depends on it.
 
 ### `!ExecuteCommand` (or `!ExecuteCommand:`)
 Runs a host terminal command using shell execution.
@@ -945,7 +977,7 @@ Acts as a Bluetooth LE central: connects to a peripheral by advertised name (or 
 
 Self-contained like `!SubghzSim`: the connection lives for this command only, so nothing is left holding the adapter (and blocking the device from advertising) afterwards. This also makes it the right tool for waiting on something *after* a device reset that drops the BLE link: reconnecting is a fresh `!BleCentral` command, not something the command that triggered the reset stays open for.
 *   `name`: (Optional) Descriptive log name.
-*   `device`: (Required) The peripheral's advertised name (e.g. `Peripheral_01B4EE`), or its Bluetooth address (`AA:BB:CC:DD:EE:FF`). A name is resolved by scanning; an address connects directly, skipping the scan.
+*   `device`: (Required) The peripheral's advertised name (e.g. `GoraGateway_01B4EE`), or its Bluetooth address (`AA:BB:CC:DD:EE:FF`). A name is resolved by scanning; an address connects directly, skipping the scan.
 *   `service`: (Optional) Default service UUID for every action below. Each can override it with its own `service`.
 *   `actions`: (Required) A non-empty list run in order, on the one connection. Each entry has exactly one verb key. `read` and `notify` also accept `attempts` and `retry_wait_ms` (below), so either can retry itself without a separate wrapping construct.
     *   `write`: Write a characteristic.
@@ -986,8 +1018,8 @@ Which reading is meaningful belongs to the characteristic, so the expression nam
 
 ```yaml
   - !BleCentral:
-    name: "Provision the device over BLE"
-    device: "Peripheral_01B4EE"
+    name: "Provision the gateway over BLE"
+    device: "GoraGateway_01B4EE"
     service: "0000ffe0-0000-1000-8000-00805f9b34fb"
     actions:
       - write:
@@ -1002,8 +1034,8 @@ Which reading is meaningful belongs to the characteristic, so the expression nam
   # A device reset drops the BLE link, so this is a second, independent
   # command rather than something the one above stays connected for.
   - !BleCentral:
-    name: "Wait for the device to come back online"
-    device: "Peripheral_01B4EE"
+    name: "Wait for the gateway to come back online"
+    device: "GoraGateway_01B4EE"
     scan_timeout_s: 30
     actions:
       - read:
@@ -1031,14 +1063,14 @@ A scenario waits for that moment **on the DUT's own console**, not here: the fir
   - !BleHrvSimStart:
     name: "Advertise A Heart Rate Sensor"
     session: hrv
-    device: "HrmSim_01"
+    device: "GoraHRV_01"
     bpm: 60
     jitter_ms: 25
     seed: 1
 
-  # Proof the device subscribed - and parsed what arrived.
+  # Proof the tracker subscribed - and parsed what arrived.
   - !DutLogExpect:
-    name: "Device Logs A Measurement"
+    name: "Tracker Logs A Measurement"
     validation: 'matches({line}, r"HR: \d+ bpm")'
     timeout_s: 60
 
@@ -1060,7 +1092,7 @@ A scenario waits for that moment **on the DUT's own console**, not here: the fir
 
 *   `name`: (Optional) Descriptive log name.
 *   `session`: (Required) Name later `!BleHrvSim*` commands use to reach this sensor.
-*   `device`: (Required) The name the sensor **advertises**. The DUT must be configured to look for exactly this name — the device compares it with `strcmp`. At most **22 characters**: one advertising PDU holds 31 bytes and the name must share it with the `0x180D` service UUID. A longer name is rejected when the scenario loads, because the alternative is worse than an error — BlueZ would move it into the scan response, and a DUT parsing each PDU separately would never see the name and the service together, so it would simply never connect, with nothing logged at either end.
+*   `device`: (Required) The name the sensor **advertises**. The DUT must be configured to look for exactly this name — the tracker compares it with `strcmp`. At most **22 characters**: one advertising PDU holds 31 bytes and the name must share it with the `0x180D` service UUID. A longer name is rejected when the scenario loads, because the alternative is worse than an error — BlueZ would move it into the scan response, and a DUT parsing each PDU separately would never see the name and the service together, so it would simply never connect, with nothing logged at either end.
 *   `bpm`: (Optional) Starting pulse, 20–250. Defaults to `60`.
 *   `jitter_ms`: (Optional) Beat-to-beat variability — this *is* the HRV. Defaults to `25`. Set `0` for a metronome, which is the way to prove a consumer is reading real variability rather than deriving it from the pulse.
 *   `drift_bpm_per_min`: (Optional) Pulse change per minute, e.g. `10` to ramp up. Defaults to `0`.
@@ -1106,20 +1138,22 @@ A scenario waits for that moment **on the DUT's own console**, not here: the fir
 
 Asserting on `{bpm}` is pointless: a scenario that just set it is asserting on itself.
 
-### `!MqttSubscribe`
-Opens a connection to an MQTT broker (built for an MQTT broker) over mutual TLS and starts buffering messages from one or more topics. Wraps `tools/mqtt_listener` — see [its README](tools/mqtt_listener/README.md) for the standalone tool, certificate setup, and troubleshooting.
+See `scenarios/tracker_hrv.yml` for the whole flow, including the fault cases.
 
-Non-blocking: it returns as soon as the broker confirms every subscription, then buffers in the background. Place it **before** the command that makes the device publish, so a device that forwards a message within milliseconds cannot publish before anything is listening.
+### `!MqttSubscribe`
+Opens a connection to an MQTT broker (built for AWS IoT Core) over mutual TLS and starts buffering messages from one or more topics. Wraps `tools/mqtt_listener` — see [its README](tools/mqtt_listener/README.md) for the standalone tool, certificate setup, and troubleshooting.
+
+Non-blocking: it returns as soon as the broker confirms every subscription, then buffers in the background. Place it **before** the command that makes the device publish, so a gateway that forwards a message within milliseconds cannot publish before anything is listening.
 *   `name`: (Optional) Descriptive log name.
 *   `session`: (Required) Name to register this session under, referenced by `!MqttExpect` and `!MqttDisconnect`.
-*   `endpoint`: (Required) Broker hostname (e.g. `broker.example.com`).
-*   `client_id`: (Required) MQTT client id. Must be permitted by the broker's access policy, and must differ from the device's own id — a broker allows one connection per client id, so a collision makes the listener and the device evict each other in a loop. Since a broker allows only one connection per client id, subscribing to more than one topic that shares a client id belongs in a **single** `!MqttSubscribe`'s `topics` list, not two separate `!MqttSubscribe` commands.
+*   `endpoint`: (Required) Broker hostname (e.g. `xxxx-ats.iot.us-east-1.amazonaws.com`).
+*   `client_id`: (Required) MQTT client id. Must be permitted by the IoT policy, and must differ from the device's own id — a broker allows one connection per client id, so a collision makes the listener and the device evict each other in a loop. Since a broker allows only one connection per client id, subscribing to more than one topic that shares a client id belongs in a **single** `!MqttSubscribe`'s `topics` list, not two separate `!MqttSubscribe` commands.
 *   `cert`: (Required) Device certificate (PEM). Relative paths resolve against the scenario file's directory.
 *   `private_key`: (Required) Private key (PEM).
-*   `root_ca`: (Required) Root CA certificate (PEM), e.g. `root-ca.pem`.
-*   `topics`: (Required) A list of topic filters to subscribe to; `+` and `#` wildcards allowed. Example: `topics: ["devices/dev-01/subghz/#", "devices/dev-01/state"]`.
+*   `root_ca`: (Required) Root CA certificate (PEM), e.g. `AmazonRootCA1.pem`.
+*   `topics`: (Required) A list of topic filters to subscribe to; `+` and `#` wildcards allowed. Example: `topics: ["gora/gateway-01/subghz/#", "$aws/things/gateway-01/shadow/update"]`.
 *   `port`: (Optional) Broker port. Defaults to `8883`.
-*   `qos`: (Optional) `0` or `1`, applied to every topic in `topics`. Defaults to `1`. Some brokers do not support QoS 2.
+*   `qos`: (Optional) `0` or `1`, applied to every topic in `topics`. Defaults to `1`. IoT Core does not support QoS 2.
 *   `connect_timeout_s`: (Optional) Seconds to wait for the broker's connection acknowledgement. Defaults to `10`.
 
 Everything the session receives goes to the run's [`mqtt.log` and `combined.log`](#log-files) as it arrives, whether or not a later `!MqttExpect` counts it.
@@ -1151,13 +1185,13 @@ Does not close the session, so a scenario can `!MqttExpect` more than once again
 
 #### Counting samples instead of messages (`count_by`)
 
-A device that batches makes the message count meaningless. The device's journal uploads everything it has accumulated on a fixed 120s timer, so the same 192 sub-GHz samples might arrive as one publish or five — the split is a property of that timer, not of the device forwarding correctly. `count_by` moves the count onto the payload's own items:
+A device that batches makes the message count meaningless. The gateway's journal uploads everything it has accumulated on a fixed 120s timer, so the same 192 sub-GHz samples might arrive as one publish or five — the split is a property of that timer, not of the gateway forwarding correctly. `count_by` moves the count onto the payload's own items:
 
 ```yaml
   - !MqttExpect:
     name: "Collect Simulated Sensors Messages"
     session: "iot"
-    topic: "devices/dev-01/journal"
+    topic: "gora/gateway-01/journal"
     count_by: "seq"          # count distinct 'seq' values, not messages
     validation: "{count} == 192"
     timeout_s: 150           # must clear a whole 120s upload period
@@ -1205,38 +1239,43 @@ Needs a DUT console to be captured (`--dut-log`, or a `dut_log` block). A scenar
 Three things to know:
 
 *   **Quote it single-outside, raw-inside**: `'matches({line}, r"\S+")'`. See [Regular expressions](#regular-expressions) for why each layer is needed.
-*   **It searches output captured before it runs**, so it can be placed anywhere after the action that provokes the line. A DUT does not wait to be asked: the device sets its clock about 16 s into boot, which on a scenario that resets it early is several commands before anything reads for it. This is why the default `since` is `scenario` — a wait-only check would sit out its whole timeout while the line it wanted was already captured. Use `since: command` when a match from *before* an action would be a false pass, such as re-checking a sync after a deliberate reset.
-*   **A retry is not a failure.** Assert that a line eventually appears; don't try to assert a warning never did. The device's first NTP query routinely fails with `-11` (`EAGAIN` — DNS isn't usable in the instant after DHCP) and the next attempt succeeds, so a "no NTP errors" check would fail every healthy run. Bound how long a retry may take with `timeout_s` instead.
+*   **It searches output captured before it runs**, so it can be placed anywhere after the action that provokes the line. A DUT does not wait to be asked: the gateway sets its clock about 16 s into boot, which on a scenario that resets it early is several commands before anything reads for it. This is why the default `since` is `scenario` — a wait-only check would sit out its whole timeout while the line it wanted was already captured. Use `since: command` when a match from *before* an action would be a false pass, such as re-checking a sync after a deliberate reset.
+*   **A retry is not a failure.** Assert that a line eventually appears; don't try to assert a warning never did. The gateway's first NTP query routinely fails with `-11` (`EAGAIN` — DNS isn't usable in the instant after DHCP) and the next attempt succeeds, so a "no NTP errors" check would fail every healthy run. Bound how long a retry may take with `timeout_s` instead.
 
     The expression syntax now lets you *write* that mistake, so it is worth stating plainly: this tag waits for its expression to become **true**, so a negative one — `'not matches({log}, r"PANIC")'` — is already true before the DUT has said anything and passes instantly, testing nothing. Assert what the DUT must say, not what it must not.
 
-**Waiting for something physical is the same tag with a longer `timeout_s`.** A device that reports its own progress needs no separate poll or CLI query:
+**Waiting for something physical is the same tag with a longer `timeout_s`.** `scenarios/tracker.yml` waits for the tracker to catch a GNSS fix this way — the receiver reports its own progress, so no separate poll or CLI query is needed:
 
 ```yaml
   - !DutLogExpect:
-    name: "Subsystem Starts"
-    validation: 'matches({line}, r"sensor started")'
+    name: "GNSS Positioning Starts"
+    validation: 'matches({line}, r"GNSS positioning started")'
     timeout_s: 30
 
   - !DutLogExpect:
-    name: "Device Acquires A Reading"
-    validation: 'matches({line}, r"reading acquired with [0-9]+ samples")'
+    name: "Device Acquires A GNSS Fix"
+    validation: 'matches({line}, r"GNSS FIX ACQUIRED with [0-9]+ satellites")'
     timeout_s: 300
+
+  - !DutLogExpect:
+    name: "Tracker Enters The Active State"
+    validation: 'matches({line}, r"GNSS: GNSS_WAITING_FIX -> GNSS_ACTIVE")'
+    timeout_s: 10
 ```
 
-Two habits worth copying. **Check that the subsystem started before waiting on its result** — otherwise a failed start sits out the full timeout, reported as "no reading" when the real fault was bring-up. **Size the timeout to the physics, not to the rest of the scenario.**
+Three habits worth copying from it. **Check that the subsystem started before waiting on its result** — a receiver that failed to start (`Failed to start GNSS positioning`) would otherwise sit out the full five minutes below, reported as "no fix" when the real fault was bring-up. **Size the timeout to the physics, not to the rest of the scenario** — a cold start with no almanac takes 30 s under open sky and minutes through a window, so 300 s fails a tracker that cannot see the sky without failing one that is merely slow; a node with an indoor antenna needs that number raised, not the check dropped. And **assert the state change, not only the log line** — the fix line and the FSM transition it triggers are separate events, and it is the transition that starts SD recording, so a later card check failing for want of it would look unrelated to GNSS entirely.
 
 A failed match **fails the scenario**, logging how many lines were examined and the last 15 the DUT emitted, so the report shows what it *was* saying. If lines have been evicted from the in-memory buffer (over 5000 captured), the failure says so rather than implying the DUT definitely never emitted the line — `device.log` remains complete either way.
 
-Matching is against the line **as the firmware emitted it**; the `[HH:MM:SS.mmm]` prefix in the log files is added by this tool and is not part of what the expression sees. A timestamp the firmware prints itself — such as the device's own `[2026-08-04T06:25:01,707000Z]` — *is* matchable, which makes `validation: 'matches({line}, r"^\[19[0-9]{2}-")'` a way to spot a device still running on an unsynced 1970 clock.
+Matching is against the line **as the firmware emitted it**; the `[HH:MM:SS.mmm]` prefix in the log files is added by this tool and is not part of what the expression sees. A timestamp the firmware prints itself — such as the gateway's own `[2026-08-04T06:25:01,707000Z]` — *is* matchable, which makes `validation: 'matches({line}, r"^\[19[0-9]{2}-")'` a way to spot a device still running on an unsynced 1970 clock.
 
 ### `!DutLogSend`
-Types one line on the DUT's console, for a board whose console is also its input — the ESP32 `app>` console shares one wire with its log output. The line goes out on the port the capture already holds, so no second opener is needed (which is also why [`!DutCli`](#dutcli), needing its own UART, does not fit). What the DUT does with it is checked with [`!DutLogExpect`](#dutlogexpect).
+Types one line on the DUT's console, for a board whose console is also its input — the ESP32 `tekpadz>` console shares one wire with its log output. The line goes out on the port the capture already holds, so no second opener is needed (which is also why [`!DutCli`](#dutcli), needing its own UART, does not fit). What the DUT does with it is checked with [`!DutLogExpect`](#dutlogexpect).
 
 ```yaml
   - !DutLogSend
-    name: "Enter Test Mode"
-    command: "app mode start"
+    name: "Enter Calibration"
+    command: "app calibrate start"
 ```
 
 *   `name`: (Optional) Descriptive log name.
@@ -1253,9 +1292,9 @@ Stops and starts the run's DUT console capture, for the board whose console **is
     state: 0
 
   - !ProgramEsptool:
-    name: "Flash The Device"
+    name: "Flash The Tracker"
     port: "/dev/ttyUSB0"
-    firmware: "app.bin"
+    firmware: "tekpadz.bin"
     timeout_s: 180
 
   - !DutLogControl
@@ -1281,27 +1320,27 @@ Output the DUT emitted **while capture was stopped is gone**, not replayed — t
 
 Both states are idempotent: stopping twice, or resuming something already running, is not an error. The tag states what the capture's state should be, not a transition it must be correctly positioned to perform. Each handover is marked in the combined log (`DUT LOG PORT RELEASED` / `DUT LOG PORT RECLAIMED`), so the gap in the device log is explained rather than looking like a silent DUT.
 
-A board with a *separate* console — the board in `scenarios/flash_esp32.yml`, which logs on `/dev/ttyACM0` while being flashed over SWD — never needs this tag.
+A board with a *separate* console — the RW612 in `scenarios/gateway.yml`, which logs on `/dev/ttyACM0` while being flashed over SWD — never needs this tag.
 
 ### `!DutCli`
-Sends one command to the DUT's Zephyr shell over UART and, optionally, asserts on the reply. The other side of [`!DutLogExpect`](#dutlogexpect): rather than waiting for the DUT to volunteer something on its console, this *asks* it and checks the answer — for state the device will only report when queried (`app status`), and for driving it (provisioning, resets) without a BLE or MQTT round trip. Wraps `tools/dut_cli`, which is also runnable standalone for poking at a device by hand:
+Sends one command to the DUT's Zephyr shell over UART and, optionally, asserts on the reply. The other side of [`!DutLogExpect`](#dutlogexpect): rather than waiting for the DUT to volunteer something on its console, this *asks* it and checks the answer — for state the device will only report when queried (`gora status`), and for driving it (provisioning, resets) without a BLE or MQTT round trip. Wraps `tools/dut_cli`, which is also runnable standalone for poking at a device by hand:
 
 ```bash
-python tools/dut_cli/dut_cli.py --port /dev/ttyACM1 "app status" -c "kernel version"
+python tools/dut_cli/dut_cli.py --port /dev/ttyACM1 "gora status" -c "kernel version"
 ```
 
 Needs a shell UART to be configured (`--dut-cli`, or a `dut_cli` block). A scenario using this tag without one is **rejected before the first command runs**, exactly as `!DutLogExpect` is without a console.
 
 ```yaml
   - !DutCli:
-    name: "Device Reports Itself Online"
-    command: "app status"
+    name: "Gateway Reports Itself Online"
+    command: "gora status"
     validation: 'matches({reply}, r"state:\s*connected")'
     timeout_s: 5
 ```
 
 *   `name`: (Optional) Descriptive log name.
-*   `command`: (Required) The line typed at the shell, e.g. `"app status"`.
+*   `command`: (Required) The line typed at the shell, e.g. `"gora status"`.
 *   `validation`: (Optional) A [validation expression](#validation-expressions) over the reply. Omit it to run a command for its effect and just log what came back.
 
     | Variable | Type | Holds |
@@ -1322,7 +1361,7 @@ Five things to know:
 
 A failed match **fails the scenario**, quoting the reply and any log output that arrived while the command ran. A reply that never comes fails differently, and says which half broke: "the DUT never echoed *x*" (it may not have received the command at all) versus "*x* was echoed but no prompt followed" (it is still working on it), the latter quoting however much of the reply did arrive.
 
-Unlike `!DutLogExpect`, `timeout_s` is not a poll budget — the command is sent exactly once and the reply waited for, since a shell command may have side effects and re-issuing `app reset` or a provisioning write would execute it twice. A state that has not settled yet is therefore a mismatch, not something to wait out. Poll for one with the DUT console (`!DutLogExpect`) or a `!Loop`, or bound it by placing the check after a `wait_after_s`.
+Unlike `!DutLogExpect`, `timeout_s` is not a poll budget — the command is sent exactly once and the reply waited for, since a shell command may have side effects and re-issuing `gora reset` or a provisioning write would execute it twice. A state that has not settled yet is therefore a mismatch, not something to wait out. Poll for one with the DUT console (`!DutLogExpect`) or a `!Loop`, or bound it by placing the check after a `wait_after_s`.
 
 ### `!Loop`
 Runs nested scenario commands sequentially multiple times.
@@ -1360,11 +1399,11 @@ groups:
     name: "Flashing"
     commands:
       - !ProgramEsptool
-        name: "Flash The Device"
-        firmware: "app.bin"
+        name: "Flash The Tracker"
+        firmware: "tekpadz.bin"
 ```
 
-A scenario declares **either `commands:` or `groups:`, not both** — it is wholly ungrouped or wholly grouped. A plain `commands:` list keeps working untouched; grouping such a scenario means wrapping its commands in `!Group` blocks and indenting them, changing nothing about what it runs. Both scenarios shipped here are grouped — `device.yml` by bench stage, `flash_esp32.yml` by *Flashing / Provisioning / Cloud Connection / Sub-GHz Uplink / Teardown*.
+A scenario declares **either `commands:` or `groups:`, not both** — it is wholly ungrouped or wholly grouped. A plain `commands:` list keeps working untouched; grouping such a scenario means wrapping its commands in `!Group` blocks and indenting them, changing nothing about what it runs. Both scenarios shipped here are grouped — `tracker.yml` by bench stage, `gateway.yml` by *Flashing / Provisioning / Cloud Connection / Sub-GHz Uplink / Teardown*.
 
 A group is **purely a label**. It is expanded away when the scenario is parsed, exactly like `!Loop`: the commands inside it run in order, in place, with no setup, teardown or isolation of any kind, and a failure inside one still stops the whole scenario rather than just the group. How a scenario is grouped therefore cannot change what it does — only how its results read.
 
@@ -1375,7 +1414,7 @@ Four more things:
 *   **Two groups may share a name** and still report as two separate bands, since a group is identified by its position in `groups:` rather than by what it is called.
 *   **`name` is required and must not be blank**, and an entry in `groups:` must actually be tagged `!Group` — a missing `!` is rejected rather than skipped, since that too would drop a whole stage. A group with no `commands` is skipped with a warning, matching how an empty `!Loop` behaves.
 
-Groups also appear in the combined log's command markers (`CMD 3/12 START: Flash The Device (!ProgramEsptool) [Flashing]`), so a stage is greppable in the logs and not only visible in the HTML.
+Groups also appear in the combined log's command markers (`CMD 3/12 START: Flash The Tracker (!ProgramEsptool) [Flashing]`), so a stage is greppable in the logs and not only visible in the HTML.
 
 ---
 

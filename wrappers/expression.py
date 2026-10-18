@@ -3,7 +3,7 @@ r"""The `validation` expression language shared by every asserting tag.
 A scenario states its condition as a Python expression, with the values the
 tag makes available written in braces:
 
-    validation: "'device.log' in {files}"
+    validation: "'tracker.log' in {files}"
     validation: "{count} == 192"
     validation: 'matches({log}, "unix=[0-9]+")'
 

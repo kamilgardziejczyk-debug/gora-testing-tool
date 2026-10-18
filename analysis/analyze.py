@@ -1,6 +1,6 @@
 """Ask Claude questions about the files a run left behind.
 
-    python analysis/analyze.py --tasks questions.yml
+    python analysis/analyze.py --tasks scenarios/tracker.analysis.yml
     python analysis/analyze.py --tasks questions.yml --files results/*.device.log
 
 The tasks file names the questions; `--files` and each task's own `files:`

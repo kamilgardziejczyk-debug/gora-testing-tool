@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# HIL Testing Tool - HIL test node image.
+# Gora testing tool - HIL test node image.
 #
 # Targets a Raspberry Pi 4 test node (linux/arm64). This layer covers the relay
 # (!RelayControl), serial (!ProgramEsptool, !SubghzSim), BLE (!BleCentral) and
@@ -74,7 +74,7 @@ ARG RUNNER_ARCH=arm64
 # port change - loudly, but a scenario would still pass - so it is installed
 # here rather than left to the node.
 # sg3-utils provides `sg_start`, which is how !DutStorage ejects the DUT's SD
-# card. The eject is not cosmetic: it is the only signal the device firmware
+# card. The eject is not cosmetic: it is the only signal the tracker firmware
 # receives that the host has finished with the card, so without it the
 # device-side hand-off cannot be tested at all. `eject(1)` is deliberately not
 # used - it unmounts as a side effect, blurring two steps a scenario needs to

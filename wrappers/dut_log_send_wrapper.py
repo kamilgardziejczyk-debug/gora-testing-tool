@@ -1,12 +1,12 @@
 """!DutLogSend - type a line on the DUT's console.
 
-For a board whose console is also its input: the ESP32 `app>` console shares
+For a board whose console is also its input: the ESP32 `tekpadz>` console shares
 one wire with its log output, so the line is written on the port the capture is
 already holding rather than through a second opener.
 
     - !DutLogSend
-      name: "Enter test mode"
-      command: "app mode start"
+      name: "Enter calibration"
+      command: "app calibrate start"
 
 Nothing is asserted here, so no `validation` field; what the DUT does with the
 line is `!DutLogExpect`'s business. Capture must be running at that point in the

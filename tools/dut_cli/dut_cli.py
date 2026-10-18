@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """DUT shell client entry point.
 
-Usage: python dut_cli.py --port /dev/ttyACM1 "kernel version" [-c "app status"]
+Usage: python dut_cli.py --port /dev/ttyACM1 "kernel version" [-c "gora status"]
 """
 
 import sys

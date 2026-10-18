@@ -4,7 +4,7 @@ For poking at a device by hand, or scripting a sequence of commands from a
 shell without going through a scenario:
 
     python tools/dut_cli/dut_cli.py --port /dev/ttyACM1 "kernel version"
-    python tools/dut_cli/dut_cli.py --port /dev/ttyACM1 -c "app status" --json
+    python tools/dut_cli/dut_cli.py --port /dev/ttyACM1 -c "gora status" --json
 """
 
 from __future__ import annotations

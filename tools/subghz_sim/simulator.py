@@ -28,7 +28,7 @@ SERIAL_READ_TIMEOUT_S = 1
 
 
 class SubghzSimulator:
-    """A serial link that reports simulated sub-GHz sensors to a device.
+    """A serial link that reports simulated sub-GHz sensors to a gateway.
 
     Usage:
 

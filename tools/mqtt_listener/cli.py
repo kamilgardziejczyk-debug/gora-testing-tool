@@ -18,12 +18,12 @@ EXIT_CONNECTION_ERROR = 2
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Listen to messages published to an MQTT broker")
+    parser = argparse.ArgumentParser(description="Listen to messages published to AWS IoT Core")
 
-    parser.add_argument("--endpoint", required=True, help="Broker host, e.g. broker.example.com")
+    parser.add_argument("--endpoint", required=True, help="Broker host, e.g. xxxx-ats.iot.eu-west-1.amazonaws.com")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"Broker port (default: {DEFAULT_PORT})")
     parser.add_argument("--client-id", required=True,
-                        help="MQTT client id. Must be permitted by the broker's access policy, and must not "
+                        help="MQTT client id. Must be permitted by the IoT policy, and must not "
                              "collide with the device's own id or the broker will evict it.")
     parser.add_argument("--cert", required=True, help="Path to the device certificate (PEM)")
     parser.add_argument("--private-key", required=True, help="Path to the private key (PEM)")

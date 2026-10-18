@@ -216,7 +216,7 @@ def battery_service(level_pct: int = 100) -> ServiceSpec:
     )
 
 
-def device_information_service(manufacturer: str = "Example", model: str = "HRV-SIM") -> ServiceSpec:
+def device_information_service(manufacturer: str = "Gora", model: str = "HRV-SIM") -> ServiceSpec:
     """The 0x180A service, carrying the strings a central may read on connect."""
     return ServiceSpec(
         uuid=DEVICE_INFORMATION_SERVICE_UUID,

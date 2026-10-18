@@ -27,7 +27,7 @@ class FakeLogger:
         self.sent.append(text)
 
 
-def build(document: str = '!DutLogSend\nname: "Go"\ncommand: "app mode start"') -> DutLogSendWrapper:
+def build(document: str = '!DutLogSend\nname: "Go"\ncommand: "app calibrate start"') -> DutLogSendWrapper:
     """Parse a !DutLogSend block."""
     wrapper = DutLogSendWrapper(yaml.compose(document))
     wrapper.tag = "DutLogSend"
@@ -45,7 +45,7 @@ def control(state: int) -> DutLogControlWrapper:
 
 class DutLogSendTests(unittest.TestCase):
     def test_parses_the_command(self):
-        self.assertEqual(build().command, "app mode start")
+        self.assertEqual(build().command, "app calibrate start")
 
     def test_command_is_required(self):
         with self.assertRaisesRegex(ValueError, "'command' field is required"):
@@ -55,7 +55,7 @@ class DutLogSendTests(unittest.TestCase):
         wrapper = build()
         wrapper.dut_logger = FakeLogger()
         wrapper.execute()
-        self.assertEqual(wrapper.dut_logger.sent, ["app mode start"])
+        self.assertEqual(wrapper.dut_logger.sent, ["app calibrate start"])
 
     def test_execute_without_a_logger_explains_itself(self):
         with self.assertRaisesRegex(ValueError, "no DUT console"):

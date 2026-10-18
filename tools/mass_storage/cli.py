@@ -4,7 +4,7 @@ Only parses input and prints results - the work goes through `device`,
 `mount` and `files`, the same API the `!DutStorage` wrapper uses.
 
 This exists to be run by hand during bring-up, because the interesting half of
-this feature is on the *device* side: the device only learns the card has
+this feature is on the *device* side: the tracker only learns the card has
 been given back when an eject reaches it. Running `eject` here with the DUT's
 console open is how you confirm that, before any scenario depends on it.
 """

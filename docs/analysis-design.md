@@ -1,7 +1,7 @@
 # Design: asking Claude about a run's results
 
 Status: **implemented**, as `analysis/analyze.py` and
-`questions.yml`. Section 5 records the development steps and
+`scenarios/tracker.analysis.yml`. Section 5 records the development steps and
 section 6 what is still unproven.
 
 ## 1. Goal
@@ -9,7 +9,7 @@ section 6 what is still unproven.
 A run leaves an HTML report and up to five logs, and a `!DutStorage`
 `copy_from` can pull the DUT's own session data off its SD card. What none of
 that gives you is an answer to the questions those artefacts exist to settle:
-*why did the reading drop between sessions*, *does the battery curve explain
+*why did the GNSS fix drop between sessions*, *does the battery curve explain
 the reset*, *is anything anomalous across the whole run*. Those are
 correlations across a log and a card's contents, not lines a regex could match.
 
@@ -19,7 +19,7 @@ request per task, answers in markdown.
 ## 2. Shape
 
 ```bash
-python analysis/analyze.py --tasks questions.yml
+python analysis/analyze.py --tasks scenarios/tracker.analysis.yml
 python analysis/analyze.py --tasks questions.yml --files results/*.device.log
 ```
 
@@ -30,7 +30,7 @@ tasks:
       - "results/*.device.log"
       - "results/sd/session_*/*.csv"
     questions:
-      - "Correlate reading loss with power rail dips in the session CSVs."
+      - "Correlate GNSS fix loss with power rail dips in the session CSVs."
       - "Does the battery curve explain any reset or gap in the recording?"
 ```
 
@@ -56,7 +56,7 @@ serve the decision to bind a question to a scenario command:
 
 *   Questions in the scenario meant they were **recorded when the scenario
     ran**, so rewording one meant re-flashing the device and sitting through a
-    long wait to ask it again. The run record, the `inputs:` resolution and
+    GNSS fix wait to ask it again. The run record, the `inputs:` resolution and
     half the CLI existed to carry a question out of the run it was written in.
 *   The **budget packer** priced what the scenario had already committed to
     sending. A person choosing files at the command line prices them by looking
@@ -126,7 +126,7 @@ is written for a person, and a schema exists to be parsed.
     it is not.
 4.  **Tests, example and docs** — `tests/test_analyze.py` against a fake client
     (the call shape, upload reuse, deletion, per-task failure),
-    `questions.yml`, and the README's Analysis section.
+    `scenarios/tracker.analysis.yml`, and the README's Analysis section.
 
 ## 6. Open questions
 

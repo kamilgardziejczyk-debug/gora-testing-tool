@@ -125,7 +125,7 @@ class MqttListener:
             self.close()
             raise ConnectionError(
                 f"broker refused the connection for client_id={self.client_id} "
-                f"({self._connect_failure}). Check the broker's access policy allows this client id."
+                f"({self._connect_failure}). Check the IoT policy allows this client id."
             )
 
     def subscribe(self, topic: str, qos: int = DEFAULT_QOS) -> None:

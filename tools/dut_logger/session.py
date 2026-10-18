@@ -340,7 +340,7 @@ class LogSession:
 
         Written straight from the listener's network thread as messages arrive,
         so the combined log orders broker traffic against the DUT output and the
-        command markers around it - which is what tells "the device never
+        command markers around it - which is what tells "the gateway never
         published" apart from "it published while a later check was looking".
 
         Not buffered in memory like device lines are: `!MqttExpect` reads its

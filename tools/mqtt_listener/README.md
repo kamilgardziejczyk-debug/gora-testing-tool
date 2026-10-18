@@ -1,6 +1,7 @@
 # mqtt_listener
 
-Listens to messages published to an MQTT broker over mutual TLS. Works against any broker that speaks MQTT 3.1.1 with client
+Listens to messages published to an MQTT broker over mutual TLS — built for
+AWS IoT Core, but works against any broker that speaks MQTT 3.1.1 with client
 certificates (a local mosquitto is the easiest way to test).
 
 Usable two ways: as a command line tool that prints what it receives, and as a
@@ -40,11 +41,11 @@ compatible.
 
 ```bash
 python tools/mqtt_listener/mqtt_listener.py \
-    --endpoint broker.example.com \
-    --client-id test-listener \
+    --endpoint xxxxxxxxxxxxx-ats.iot.eu-west-1.amazonaws.com \
+    --client-id gora-test-listener \
     --cert        certs/device.pem.crt \
     --private-key certs/private.pem.key \
-    --root-ca     certs/root-ca.pem \
+    --root-ca     certs/AmazonRootCA1.pem \
     --topic       'devices/+/telemetry'
 ```
 
@@ -65,12 +66,12 @@ failure.
 | --- | --- | --- |
 | `--endpoint` | required | Broker hostname |
 | `--port` | `8883` | Standard mutual-TLS MQTT port |
-| `--client-id` | required | Must be permitted by the broker's access policy; see gotchas |
+| `--client-id` | required | Must be permitted by the IoT policy; see gotchas |
 | `--cert` | required | Device certificate (PEM) |
 | `--private-key` | required | Private key (PEM) |
 | `--root-ca` | required | Root CA certificate (PEM) |
 | `--topic` | required | Subscription filter, `+` and `#` allowed |
-| `--qos` | `1` | `0` or `1`; some brokers do not support QoS 2 |
+| `--qos` | `1` | `0` or `1`; IoT Core does not support QoS 2 |
 | `--connect-timeout` | `10.0` | Seconds to wait for CONNACK |
 | `--duration` | — | Stop after this many seconds (default: until Ctrl-C) |
 
@@ -80,12 +81,12 @@ failure.
 from tools.mqtt_listener import MqttListener
 
 listener = MqttListener(
-    endpoint="broker.example.com",
+    endpoint="xxxxxxxxxxxxx-ats.iot.eu-west-1.amazonaws.com",
     port=8883,
-    client_id="test-listener",
+    client_id="gora-test-listener",
     cert="certs/device.pem.crt",
     private_key="certs/private.pem.key",
-    root_ca="certs/root-ca.pem",
+    root_ca="certs/AmazonRootCA1.pem",
 )
 
 listener.connect()                                  # raises ConnectionError
@@ -156,7 +157,7 @@ UTF-8 with `errors="replace"`.
 
 ## Testing against a local mosquitto
 
-No cloud account needed — mosquitto with `require_certificate true` exercises the
+No AWS account needed — mosquitto with `require_certificate true` exercises the
 identical mutual-TLS path.
 
 Generate a CA and two certificates:
@@ -171,7 +172,7 @@ openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
         -days 365 -out server.crt
 
 openssl genrsa -out client.key 2048
-openssl req -new -key client.key -subj "/CN=test-listener" -out client.csr
+openssl req -new -key client.key -subj "/CN=gora-listener" -out client.csr
 openssl x509 -req -in client.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
         -days 365 -out client.crt
 ```
@@ -196,7 +197,7 @@ Run the broker, start the listener, then publish to it:
 mosquitto -c mosquitto.conf -v
 
 python tools/mqtt_listener/mqtt_listener.py \
-    --endpoint localhost --client-id test-listener \
+    --endpoint localhost --client-id gora-listener \
     --cert client.crt --private-key client.key --root-ca ca.crt \
     --topic 'devices/+/telemetry'
 
@@ -208,15 +209,21 @@ mosquitto_pub -h localhost -p 8883 \
 `mosquitto_pub` picks a random client ID by default; if you give it one
 explicitly, make it different from the listener's, for the reason below.
 
-## Broker gotchas
+## AWS IoT Core gotchas
 
 **Client IDs are exclusive.** A broker allows one connection per client ID. If
 the listener uses the same ID as the device under test, the two will evict each
 other in a loop. Symptom: no messages arrive, with
 `connection … dropped unexpectedly` in the log. Give the listener its own ID.
 
-**The broker's access policy must permit that ID.** A rejected connect surfaces as
+**The IoT policy must permit that ID.** Policies commonly scope `iot:Connect`
+to `client/${iot:ClientId}` with a fixed value, and `iot:Subscribe` /
+`iot:Receive` to specific topic ARNs. A rejected connect surfaces as
 `broker refused the connection for client_id=…`.
+
+**Use the `-ats` endpoint** with `AmazonRootCA1.pem`. The legacy Symantec
+endpoint needs a different root CA. `aws iot describe-endpoint
+--endpoint-type iot:Data-ATS` prints the right hostname.
 
 ## Troubleshooting
 
@@ -224,7 +231,7 @@ other in a loop. Symptom: no messages arrive, with
 | --- | --- |
 | `could not establish a TLS connection` | Wrong hostname/port, bad root CA, or server cert CN mismatch |
 | `no CONNACK within 10s` | Reachable TCP but no MQTT response — often a firewall or wrong port |
-| `broker refused the connection for client_id=…` | access policy denies the connection for that client ID |
+| `broker refused the connection for client_id=…` | IoT policy denies `iot:Connect` for that client ID |
 | `connection … dropped unexpectedly` | Another client connected with the same client ID |
-| `no SUBACK for '<topic>'` | Access policy denies subscribing to that topic |
+| `no SUBACK for '<topic>'` | Policy denies `iot:Subscribe` on that topic |
 | Connects fine but nothing prints | Device publishing to a different topic, or the filter does not match |

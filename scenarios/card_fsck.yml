@@ -54,4 +54,4 @@ groups:
         timeout_s: 15
 
       # USB power and the device are deliberately left on: the same port charges
-      # the battery, and cutting it here would stop the charge.
+      # the tracker's battery, and cutting it here would stop the charge.
