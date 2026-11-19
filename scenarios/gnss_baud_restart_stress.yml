@@ -1,0 +1,118 @@
+---
+# Stress-tests the GNSS UART baud rate switch across application restarts.
+#
+#   python3 main.py -t scenarios/gnss_baud_restart_stress.yml -f firmware
+#
+# The MAX-M10S powers up at 9600 baud and the firmware moves it to 115200
+# right after opening it. The console `reset` command restarts only the ESP32:
+# the GNSS module stays powered and keeps 115200 in RAM, so every restart here
+# takes the "module already switched" path, while the first boot after
+# flashing takes the cold 9600 -> 115200 path.
+#
+# Each cycle must show the switch confirmed, the GNSS FSM starting in
+# GNSS_INACTIVE (GNSS_ERROR would mean init failed) and positioning started
+# once recording begins. Afterwards device.log must contain no
+# "No response at" and no "APP_ERROR" line.
+name: "Tekpadz GNSS Baud Restart Stress"
+
+dut_log:
+  port: "/dev/ttyUSB0"
+  baud: 115200
+
+usb_hub:
+  ports:
+    dut_storage: 3
+
+groups:
+  - !Group
+    name: "Initialization"
+    commands:
+      - !UsbSwitch
+        name: "Disconnect storage USB - the tracker records"
+        port: dut_storage
+        state: 0
+        wait_after_s: 1
+
+      - !RelayControl
+        name: "Turn on the device"
+        relay: 1
+        state: 1
+        wait_after_s: 1
+
+  - !Group
+    name: "Flashing"
+    commands:
+      - !DutLogControl
+        name: "Release The Console For Flashing"
+        state: 0
+
+      # Addresses follow flash_files in the build's flasher_args.json.
+      - !ProgramEsptool:
+        name: "Flash The Tracker"
+        bootloader: "bootloader.bin"
+        bootloader_address: 0x0
+        partition_table: "partition-table.bin"
+        partition_table_address: 0x8000
+        ota_data: "ota_data_initial.bin"
+        ota_data_address: 0x10000
+        firmware: "tekpadz.bin"
+        address: 0x20000
+        port: "/dev/ttyUSB0"
+        timeout_s: 30
+
+      - !DutLogControl
+        name: "Capture The Console Again"
+        state: 1
+        wait_after_s: 1
+
+  - !Group
+    name: "First Boot"
+    commands:
+      - !DutLogExpect:
+        name: "Baud Rate Switched"
+        validation: 'matches({line}, r"GNSS: UART baud rate set to 115200")'
+        since: group
+        timeout_s: 30
+
+      - !DutLogExpect:
+        name: "GNSS Init OK"
+        validation: 'matches({line}, r"GNSS_FSM: FSM: init: GNSS_INACTIVE")'
+        since: group
+        timeout_s: 10
+
+      - !DutLogExpect:
+        name: "GNSS Positioning Started"
+        validation: 'matches({line}, r"GNSS_TASK: GNSS positioning started")'
+        since: group
+        timeout_s: 30
+
+  - !Group
+    name: "Restart The Application"
+    commands:
+      - !Loop
+        name: "Reset And Check GNSS"
+        iterations: 100
+        commands:
+          - !DutLogSend
+            name: "Reset The Board"
+            command: "reset"
+
+          # One check over everything since the reset: a group-scoped check
+          # would also see the lines of earlier iterations and pass falsely.
+          - !DutLogExpect:
+            name: "Rebooted, Baud Switched, GNSS Init OK, Positioning Started"
+            validation: >-
+              matches({log}, "App version:")
+              and matches({log}, r"GNSS: UART baud rate set to 115200")
+              and matches({log}, r"GNSS_FSM: FSM: init: GNSS_INACTIVE")
+              and matches({log}, r"GNSS_TASK: GNSS positioning started")
+            since: command
+            timeout_s: 60
+
+  - !Group
+    name: "Teardown"
+    commands:
+      - !RelayControl
+        name: "Turn off the device"
+        relay: 1
+        state: 0
