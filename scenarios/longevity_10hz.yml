@@ -84,13 +84,16 @@ groups:
         path: "/session_*"
 
       # DutStorage has no write action; the card is the only thing mounted
-      # under /run/gora at this point.
+      # under /run/gora at this point. Only gnss.rate_hz is changed, the rest
+      # of the file (the bench's HR sensor name) is kept.
       - !ExecuteCommand:
         name: "Set GNSS Rate To 10 Hz"
         command: >-
-          set -e; dir=$(ls -d /run/gora/*/ | head -n 1);
-          printf '{"ble": {"hr_sensor_name": ""}, "gnss": {"rate_hz": 10}}\n'
-          > "${dir}configuration.json"; sync
+          python3 -c 'import glob, json, os;
+          path = os.path.join(sorted(glob.glob("/run/gora/*/"))[0], "configuration.json");
+          cfg = json.load(open(path)) if os.path.exists(path) else {};
+          cfg.setdefault("gnss", {})["rate_hz"] = 10;
+          json.dump(cfg, open(path, "w"), indent=4)' && sync
 
       - !DutStorage:
         name: "Unmount The Card"
