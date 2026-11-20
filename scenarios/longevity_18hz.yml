@@ -104,15 +104,17 @@ groups:
         port: dut_storage
         action: eject
 
+  - !Group
+    name: "Recording Starts At 18 Hz"
+    commands:
+      # Disconnecting starts recording, and the config is read within a
+      # second - in this group, so the since: group checks below see it.
       - !UsbSwitch
         name: "Disconnect storage USB - the tracker starts recording"
         port: dut_storage
         state: 0
         wait_after_s: 1
 
-  - !Group
-    name: "Recording Starts At 18 Hz"
-    commands:
       - !DutLogExpect:
         name: "Configuration Read From The Card"
         validation: 'matches({line}, r"Loaded config: gnss.rate_hz = 18\b")'
