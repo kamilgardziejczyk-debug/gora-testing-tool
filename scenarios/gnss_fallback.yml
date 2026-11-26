@@ -1,0 +1,295 @@
+---
+# GNSS rate fallback: with no position the rate steps down 18 -> 10 -> 1 Hz.
+#
+#   python3 main.py -t scenarios/gnss_fallback.yml -f firmware
+#
+# Needs a board that cannot get a fix: antenna disconnected (or a shielded box).
+#
+# Part 1, gnss.fallback = false: 11 minutes without position, the rate must not change.
+# Part 2, gnss.fallback = true: before the first fix of a recording the timeout is 600 s.
+# While acquiring on the default constellations 18 -> 10 Hz only lowers the target rate,
+# 10 -> 1 Hz then applies 1 Hz. At 1 Hz there is nothing lower, so no further steps.
+name: "Tekpadz GNSS Rate Fallback"
+
+dut_log:
+  port: "/dev/ttyUSB0"
+  baud: 115200
+
+usb_hub:
+  ports:
+    dut_storage: 3
+
+groups:
+  - !Group
+    name: "Initialization"
+    commands:
+      - !UsbSwitch
+        name: "Connect storage USB"
+        port: dut_storage
+        state: 1
+        wait_after_s: 1
+
+      - !RelayControl
+        name: "Turn on the device"
+        relay: 1
+        state: 1
+        wait_after_s: 1
+
+  - !Group
+    name: "Flashing"
+    commands:
+      - !DutLogControl
+        name: "Release The Console For Flashing"
+        state: 0
+
+      # Addresses follow flash_files in the build's flasher_args.json.
+      - !ProgramEsptool:
+        name: "Flash The Tracker"
+        bootloader: "bootloader.bin"
+        bootloader_address: 0x0
+        partition_table: "partition-table.bin"
+        partition_table_address: 0x8000
+        ota_data: "ota_data_initial.bin"
+        ota_data_address: 0x10000
+        firmware: "tekpadz.bin"
+        address: 0x20000
+        port: "/dev/ttyUSB0"
+        timeout_s: 30
+
+  - !Group
+    name: "Prepare The Card, Fallback Off"
+    commands:
+      - !DutLogControl
+        name: "Capture The Console Again"
+        state: 1
+        wait_after_s: 1
+
+      - !DutLogExpect:
+        name: "Device Hands The Card To The Host"
+        validation: 'matches({line}, "USB Storage is now ACTIVE")'
+        timeout_s: 30
+
+      - !DutStorage:
+        name: "Mount The Card"
+        port: dut_storage
+        action: mount
+        mode: rw
+
+      - !DutStorage:
+        name: "Clear The Session Directories"
+        action: delete
+        path: "/session_*"
+
+      # DutStorage has no write action; the card is the only thing mounted
+      # under /run/gora at this point. Only the gnss keys are changed.
+      - !ExecuteCommand:
+        name: "Set GNSS 18 Hz, Fallback Off"
+        command: >-
+          python3 -c 'import glob, json, os;
+          path = os.path.join(sorted(glob.glob("/run/gora/*/"))[0], "configuration.json");
+          cfg = json.load(open(path)) if os.path.exists(path) else {};
+          cfg.setdefault("gnss", {}).update(rate_hz=18, fallback=False);
+          json.dump(cfg, open(path, "w"), indent=4)' && sync
+
+      - !DutStorage:
+        name: "Unmount The Card"
+        action: unmount
+
+      - !DutStorage:
+        name: "Eject The Card"
+        port: dut_storage
+        action: eject
+
+      - !DutLogSend
+        name: "Clear GNSS Navigation Data"
+        command: "gnss_cold"
+
+      - !DutLogExpect:
+        name: "GNSS Cold Start Done"
+        validation: 'matches({line}, r"GNSS: GNSS cold start done")'
+        since: command
+        timeout_s: 10
+
+  - !Group
+    name: "Fallback Off: Rate Stays At 18 Hz"
+    commands:
+      - !UsbSwitch
+        name: "Disconnect storage USB - the tracker starts recording"
+        port: dut_storage
+        state: 0
+        wait_after_s: 1
+
+      - !DutLogExpect:
+        name: "Fallback Off Read From The Card"
+        validation: 'matches({line}, r"Loaded config: gnss.fallback = false")'
+        since: group
+        timeout_s: 60
+
+      - !DutLogExpect:
+        name: "GNSS Positioning Started"
+        validation: 'matches({line}, r"GNSS_TASK: GNSS positioning started")'
+        since: group
+        timeout_s: 30
+
+      - !ExecuteCommand:
+        name: "Eleven Minutes Without Position"
+        command: "sleep 660"
+        timeout_s: 720
+
+      - !DutLogExpect:
+        name: "No Fix And No Fallback"
+        validation: 'matches({line}, r"GNSS buf: uptime_ms=") and not matches({log}, r"GNSS FIX ACQUIRED|GNSS fallback")'
+        since: group
+        timeout_s: 20
+
+  - !Group
+    name: "Prepare The Card, Fallback On"
+    commands:
+      - !UsbSwitch
+        name: "Connect storage USB - recording stops"
+        port: dut_storage
+        state: 1
+        wait_after_s: 1
+
+      - !DutLogExpect:
+        name: "Device Hands The Card To The Host Again"
+        validation: 'matches({line}, "USB Storage is now ACTIVE")'
+        since: group
+        timeout_s: 60
+
+      - !DutStorage:
+        name: "Mount The Card"
+        port: dut_storage
+        action: mount
+        mode: rw
+
+      - !ExecuteCommand:
+        name: "Set GNSS 18 Hz, Fallback On"
+        command: >-
+          python3 -c 'import glob, json, os;
+          path = os.path.join(sorted(glob.glob("/run/gora/*/"))[0], "configuration.json");
+          cfg = json.load(open(path)) if os.path.exists(path) else {};
+          cfg.setdefault("gnss", {}).update(rate_hz=18, fallback=True);
+          json.dump(cfg, open(path, "w"), indent=4)' && sync
+
+      - !DutStorage:
+        name: "Unmount The Card"
+        action: unmount
+
+      - !DutStorage:
+        name: "Eject The Card"
+        port: dut_storage
+        action: eject
+
+  - !Group
+    name: "Fallback On: 18 -> 10 -> 1 Hz"
+    commands:
+      - !UsbSwitch
+        name: "Disconnect storage USB - the tracker starts recording"
+        port: dut_storage
+        state: 0
+        wait_after_s: 1
+
+      - !DutLogExpect:
+        name: "Fallback On Read From The Card"
+        validation: 'matches({line}, r"Loaded config: gnss.fallback = true")'
+        since: group
+        timeout_s: 60
+
+      - !DutLogExpect:
+        name: "GNSS Positioning Started"
+        validation: 'matches({line}, r"GNSS_TASK: GNSS positioning started")'
+        since: group
+        timeout_s: 30
+
+      - !DutLogExpect:
+        name: "Fallback 18 -> 10 Hz After 600 s"
+        validation: 'matches({line}, r"GNSS fallback 18 -> 10 Hz, no position for 600 s")'
+        since: group
+        timeout_s: 660
+
+      - !DutLogExpect:
+        name: "Fallback 10 -> 1 Hz After Another 600 s"
+        validation: 'matches({line}, r"GNSS fallback 10 -> 1 Hz, no position for 600 s")'
+        since: command
+        timeout_s: 660
+
+      - !DutLogExpect:
+        name: "GNSS Now At 1 Hz"
+        validation: 'matches({line}, r"GNSS: GNSS rate 1 Hz")'
+        since: command
+        timeout_s: 10
+
+  - !Group
+    name: "No Step Below 1 Hz"
+    commands:
+      - !ExecuteCommand:
+        name: "Eleven More Minutes Without Position"
+        command: "sleep 660"
+        timeout_s: 720
+
+      - !DutLogExpect:
+        name: "No Further Fallback"
+        validation: 'matches({line}, r"GNSS buf: uptime_ms=") and not matches({log}, r"GNSS fallback")'
+        since: group
+        timeout_s: 20
+
+  - !Group
+    name: "Restore Configuration"
+    commands:
+      - !UsbSwitch
+        name: "Connect storage USB - recording stops"
+        port: dut_storage
+        state: 1
+        wait_after_s: 1
+
+      - !DutLogExpect:
+        name: "Device Hands The Card To The Host Again"
+        validation: 'matches({line}, "USB Storage is now ACTIVE")'
+        since: group
+        timeout_s: 60
+
+      - !DutStorage:
+        name: "Mount The Card"
+        port: dut_storage
+        action: mount
+        mode: rw
+
+      - !ExecuteCommand:
+        name: "Remove The Fallback Key"
+        command: >-
+          python3 -c 'import glob, json, os;
+          path = os.path.join(sorted(glob.glob("/run/gora/*/"))[0], "configuration.json");
+          cfg = json.load(open(path));
+          cfg.get("gnss", {}).pop("fallback", None);
+          json.dump(cfg, open(path, "w"), indent=4)' && sync
+
+      - !DutStorage:
+        name: "Copy The Sessions Off The Card"
+        action: copy_from
+        path: "/session*"
+        dest: "../results/sd"
+        validation: "len({copied}) >= 1"
+
+      - !DutStorage:
+        name: "Unmount The Card"
+        action: unmount
+
+      - !DutStorage:
+        name: "Eject The Card"
+        port: dut_storage
+        action: eject
+
+  - !Group
+    name: "Teardown"
+    commands:
+      - !UsbSwitch
+        name: "Disconnect storage USB"
+        port: dut_storage
+        state: 0
+        wait_after_s: 1
+
+      - !RelayControl
+        name: "Turn off the device"
+        relay: 1
+        state: 0
