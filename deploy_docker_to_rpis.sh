@@ -16,7 +16,7 @@ set -euo pipefail
 # this machine (an x86_64 PC), streams it into `docker load` on every target
 # Pi over a single SSH pipe per target, then starts each one as a GitHub
 # Actions self-hosted runner - workflow job steps (e.g.
-# `run: python main.py -t scenarios/gateway.yml`) then execute inside that
+# `run: python main.py -t scenarios/propadz/gateway.yml`) then execute inside that
 # same container. See entrypoint.sh.
 #
 # Env vars:
@@ -36,6 +36,10 @@ set -euo pipefail
 #              BLE (the D-Bus socket) are already passed to every node by
 #              default, since every Pi 4 test node has both; a serial
 #              device path varies per node, so it isn't guessed for you.
+#   UDEV_RULES_FILE (optional) Path, on this machine, to a udev rules file
+#              installed on every target as /etc/udev/rules.d/<its name>,
+#              e.g. a bench's stable /dev symlinks for its serial adapters
+#              (a CP2102's by-id path is not unique - see README.md).
 #
 # Requires Docker Buildx. QEMU emulation for arm64 is registered automatically
 # when the active builder doesn't already report it - which is most reboots on
@@ -244,6 +248,30 @@ for ssh_target in "${TARGET_SSH_TARGETS[@]}"; do
         warn "${ssh_target}: could not install ${UDISKS_RULE_FILE} - the desktop may automount DUT cards and lose writes when the tool ejects them (see README)"
     fi
 done
+
+# ---------------------------------------------------------------------------
+# 4d. Optional bench udev rules (stable /dev symlinks for the DUT's adapters).
+# Containers see them through -v /dev:/dev, and a symlink follows a device
+# that re-enumerates, where /dev/ttyUSB<n> numbering does not.
+# ---------------------------------------------------------------------------
+if [ -n "${UDEV_RULES_FILE:-}" ]; then
+    section "Installing udev rules ${UDEV_RULES_FILE}"
+    [ -f "${UDEV_RULES_FILE}" ] || error "UDEV_RULES_FILE '${UDEV_RULES_FILE}' does not exist"
+    UDEV_RULES_DEST="/etc/udev/rules.d/$(basename "${UDEV_RULES_FILE}")"
+
+    for ssh_target in "${TARGET_SSH_TARGETS[@]}"; do
+        if ssh ${SSH_OPTS} "${ssh_target}" "
+            set -e
+            sudo tee '${UDEV_RULES_DEST}' >/dev/null
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --subsystem-match=tty
+        " < "${UDEV_RULES_FILE}"; then
+            info "${ssh_target}: installed ${UDEV_RULES_DEST}"
+        else
+            warn "${ssh_target}: could not install ${UDEV_RULES_DEST} - scenarios using its symlinks will not find their ports"
+        fi
+    done
+fi
 
 # ---------------------------------------------------------------------------
 # 5. Cross-build the image for arm64, here

@@ -1,7 +1,7 @@
 # Design: asking Claude about a run's results
 
 Status: **implemented**, as `analysis/analyze.py` and
-`scenarios/tracker.analysis.yml`. Section 5 records the development steps and
+`scenarios/propadz/tracker.analysis.yml`. Section 5 records the development steps and
 section 6 what is still unproven.
 
 ## 1. Goal
@@ -19,7 +19,7 @@ request per task, answers in markdown.
 ## 2. Shape
 
 ```bash
-python analysis/analyze.py --tasks scenarios/tracker.analysis.yml
+python analysis/analyze.py --tasks scenarios/propadz/tracker.analysis.yml
 python analysis/analyze.py --tasks questions.yml --files results/*.device.log
 ```
 
@@ -126,7 +126,7 @@ is written for a person, and a schema exists to be parsed.
     it is not.
 4.  **Tests, example and docs** — `tests/test_analyze.py` against a fake client
     (the call shape, upload reuse, deletion, per-task failure),
-    `scenarios/tracker.analysis.yml`, and the README's Analysis section.
+    `scenarios/propadz/tracker.analysis.yml`, and the README's Analysis section.
 
 ## 6. Open questions
 

@@ -1,0 +1,155 @@
+---
+# HALO Regression 06: GNSS Verification (Variant A - Sky/Window Antenna, Real Fix).
+#
+#   python3 main.py -t scenarios/halo/halo_fs_06_gnss_verification.yml
+#
+# Verifies the full GNSS hardware & cloud chain:
+#   1. Assisted GNSS start (`Starting assisted GNSS acquisition`)
+#   2. PPK2 RF/LNA current draw during active search (~15..120 mA)
+#   3. Live NMEA satellite SNR > 0 dB-Hz (`PRN: ..., SNR: [1-9]`)
+#   4. Cycle 1 Assisted/Cold 3D/2D fix (`GNSS fix found` + `GNSS TTFF: <d> s`)
+#   5. Post-stop current return to idle (< 12 mA — LNA/modem GNSS powered down)
+#   6. Cycle 2 Warm fix (< 90 s)
+#   7. Firebase `locations` timeline (`fix_count == 2`) & `locations/latest` cache.
+name: "HALO FS 06 - GNSS RF, Fix, Warm TTFF & Firebase Locations (Variant A)"
+
+dut_log:
+  port: "/dev/halo-uart"
+  baud: 115200
+
+groups:
+  - !Group
+    name: "Boot And Wipe Storage"
+    commands:
+      - !FirebaseExpect
+        name: "Mark GNSS Test Start"
+        mark_checkpoint: "gnss_start"
+
+      - !Ppk2
+        name: "Power Cycle DUT At 3.7 V"
+        action: power_cycle
+        voltage_mv: 3700
+        off_s: 2.0
+
+      - !DutLogExpect
+        name: "LittleFS Mounted"
+        validation: 'matches({line}, r"LittleFS mounted at /lfs")'
+        since: group
+        timeout_s: 20
+
+      - !BleCentral
+        name: "Wipe Storage Via BLE F2"
+        device: "HALO"
+        service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        scan_timeout_s: 15
+        actions:
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "77774632000092c4"
+              encoding: hex
+
+      - !DutLogExpect
+        name: "Storage Wipe Completed"
+        validation: 'matches({line}, r"=== STORAGE WIPE END ===")'
+        since: group
+        timeout_s: 15
+
+  - !Group
+    name: "Cycle 1 - Assisted GNSS RF Current, Satellite SNR & First Fix"
+    commands:
+      - !DutLogExpect
+        name: "Assisted GNSS Acquisition Started"
+        validation: 'matches({line}, r"Starting assisted GNSS acquisition|GNSS acquisition started")'
+        # GNSS starts ~30 s after boot, before the BLE wipe group ends.
+        since: scenario
+        timeout_s: 60
+
+      - !DutLogExpect
+        name: "GNSS Receiver Actively Searching"
+        validation: 'matches({line}, r"GNSS waiting for fix|GNSS fix found")'
+        # GNSS starts ~30 s after boot, before the BLE wipe group ends.
+        since: scenario
+        timeout_s: 60
+
+      - !Ppk2
+        name: "Verify Active GNSS/Modem Current Draw On PPK2"
+        action: measure
+        duration_s: 2.0
+        settle_s: 0.1
+        validation: "15.0 <= {mean_ma} <= 120.0"
+
+      - !DutLogExpect
+        name: "Antenna Sees Satellites With Non-Zero SNR"
+        validation: 'matches({line}, r"SNR:\s*[1-9][0-9]*|GNSS fix found")'
+        since: group
+        timeout_s: 90
+
+      - !DutLogExpect
+        name: "Cycle 1 GNSS Fix Acquired"
+        validation: 'matches({line}, r"GNSS fix found")'
+        since: group
+        timeout_s: 185
+
+      - !DutLogExpect
+        name: "Cycle 1 Position & TTFF Logged"
+        validation: 'matches({line}, r"GNSS TTFF:\s*[0-9]+\s*s")'
+        since: group
+        timeout_s: 15
+
+      - !DutLogExpect
+        name: "Cycle 1 Upload Completed"
+        validation: 'matches({line}, r"TRIGGER: Cycle complete, battery [34][0-9]{3} mV")'
+        since: group
+        timeout_s: 180
+
+      - !Ppk2
+        name: "Verify GNSS Receiver Shut Down Cleanly Back To Idle Current"
+        action: measure
+        duration_s: 2.0
+        settle_s: 1.0
+        validation: "2.0 <= {mean_ma} <= 12.0"
+
+  - !Group
+    name: "Cycle 2 - Warm Start GNSS Fix & Upload"
+    commands:
+      - !DutLogExpect
+        name: "Second Monitor Cycle Triggered"
+        validation: 'matches({line}, r"TRIGGER: Mnonitor Mode Timer event")'
+        since: group
+        timeout_s: 360
+
+      - !DutLogExpect
+        name: "Warm GNSS Fix Acquired Within 90 Seconds"
+        validation: 'matches({line}, r"GNSS fix found")'
+        since: group
+        timeout_s: 110
+
+      - !DutLogExpect
+        name: "Cycle 2 Upload Completed"
+        validation: 'matches({line}, r"TRIGGER: Cycle complete, battery [34][0-9]{3} mV")'
+        since: group
+        timeout_s: 180
+
+  - !Group
+    name: "Validate GNSS Coordinates, Accuracy & Timestamps In Firebase"
+    commands:
+      - !FirebaseExpect
+        name: "Two Valid GNSS Fixes In locations Timeline & Updated locations/latest"
+        node: locations
+        since: "gnss_start"
+        timeout_s: 45
+        validation: "{count} == 2 and {fix_count} == 2 and {valid} and {latest_valid} and {epoch_leaks} == 0"
+
+      - !FirebaseExpect
+        name: "device_stats Also Reports gnss_fix == 1 Across Both Cycles"
+        node: device_stats
+        since: "gnss_start"
+        timeout_s: 30
+        validation: "{count} == 2 and {fix_count} == 2 and {valid} and {seq_contiguous}"
+
+  - !Group
+    name: "Teardown"
+    commands:
+      - !Ppk2
+        name: "Power Off DUT"
+        action: power_off

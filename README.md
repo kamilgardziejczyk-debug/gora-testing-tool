@@ -51,7 +51,7 @@ docker run --rm \
   -v "$PWD/firmware:/app/firmware:ro" \
   -v "$PWD/results:/app/results" \
   gora-testing-tool \
-  -t scenarios/jlink_test.yml
+  -t scenarios/propadz/jlink_test.yml
 ```
 
 Notes on this invocation:
@@ -73,7 +73,8 @@ Notes on this invocation:
 *   `--device` bindings are resolved once at container start. If a DUT
     power-cycles mid-scenario and re-enumerates, the node disappears from the
     container. Scenarios that reset the device need `--privileged -v /dev:/dev`
-    instead; this is covered in a later step along with stable udev symlinks.
+    instead, and should name their ports by a stable udev symlink rather than
+    `/dev/ttyUSB<n>` (see *Stable serial port names* below).
 *   The container runs as root so it does not have to match the host's
     `dialout` and `gpio` group IDs, which differ across Raspberry Pi OS
     releases.
@@ -92,7 +93,7 @@ docker run --rm \
   -e TZ=Europe/Dublin \
   -v "$PWD/results:/app/results" \
   gora-testing-tool \
-  -t scenarios/gateway.yml
+  -t scenarios/propadz/gateway.yml
 ```
 
 *   `bluetooth.service` must be running on the **Pi itself**, not the
@@ -145,7 +146,7 @@ docker run --rm \
   -v "$PWD/firmware:/app/firmware:ro" \
   -v "$PWD/results:/app/results" \
   gora-testing-tool \
-  -t scenarios/jlink_test.yml
+  -t scenarios/propadz/jlink_test.yml
 ```
 
 *   `--privileged -v /dev/bus/usb:/dev/bus/usb` grants access to the whole
@@ -175,7 +176,7 @@ docker run --rm \
   -e TZ=Europe/Dublin \
   -v "$PWD/results:/app/results" \
   gora-testing-tool \
-  -t scenarios/power_cycle.yml
+  -t scenarios/propadz/power_cycle.yml
 ```
 
 *   Without the passthrough, `tools/usb_hub` cannot reach the hub and the
@@ -209,7 +210,7 @@ docker run --rm \
   -e TZ=Europe/Dublin \
   -v "$PWD/results:/app/results" \
   gora-testing-tool \
-  -t scenarios/tracker.yml
+  -t scenarios/propadz/tracker.yml
 ```
 
 *   **`-v /dev:/dev`, not `--device`.** `--device` bindings are resolved once
@@ -233,11 +234,11 @@ docker run --rm \
 `GH_PAT` and `GH_REPO` are set at `docker run` time:
 
 *   **Neither set (default):** unchanged one-shot behavior — `docker run
-    gora-testing-tool -t scenarios/gateway.yml` runs that scenario and
+    gora-testing-tool -t scenarios/propadz/gateway.yml` runs that scenario and
     exits, exactly as in every example above.
 *   **Both set:** the container registers itself as a GitHub Actions
     self-hosted runner for `GH_REPO` and runs in the foreground instead.
-    Workflow job steps (e.g. `run: python main.py -t scenarios/gateway.yml`)
+    Workflow job steps (e.g. `run: python main.py -t scenarios/propadz/gateway.yml`)
     then execute *inside this same container* — that's how a self-hosted
     runner works, so no `docker exec` or extra plumbing is needed. On
     `docker stop` it deregisters itself before exiting.
@@ -266,7 +267,7 @@ docker run -d --name gora-node --restart unless-stopped \
     whichever scenario tags this node's workflows actually exercise.
 
 The workflow that runs a scenario belongs in **the repo whose commits should
-trigger it** — e.g. `scenarios/gateway.yml` exercises the gateway firmware,
+trigger it** — e.g. `scenarios/propadz/gateway.yml` exercises the gateway firmware,
 so its workflow lives in the `gora-gateway` repo, not here. `GH_REPO` (above)
 must point at that same repo for the runner to pick the job up at all — a
 runner only ever sees workflows defined in the repo it's registered against.
@@ -291,7 +292,7 @@ jobs:
 
       - name: Run gateway scenario
         run: |
-          python /app/main.py -t /app/scenarios/gateway.yml \
+          python /app/main.py -t /app/scenarios/propadz/gateway.yml \
             -f "$GITHUB_WORKSPACE/firmware" -r /app/results --clean-results
 ```
 
@@ -344,6 +345,10 @@ GH_PAT=ghp_xxx ./deploy_docker_to_rpis.sh rpi1@192.168.1.42 rpi2@192.168.1.43
     and FAT updates still pending on that mount are lost when the card is
     ejected — the kernel logs `lost async page write` and every later mount
     reports the volume as not properly unmounted.
+*   `UDEV_RULES_FILE` (optional): a udev rules file on this machine,
+    installed on every target as `/etc/udev/rules.d/<its name>` and applied
+    straight away (`udevadm trigger`). Use it for a bench's stable serial
+    port names — see *Stable serial port names* below.
 *   The runner in the image does not update itself (`--disableupdate`): its
     self-update failed on the nodes and removed its own binaries, leaving the
     container restarting. Bump `RUNNER_VERSION` in the Dockerfile to a current
@@ -357,6 +362,29 @@ GH_PAT=ghp_xxx ./deploy_docker_to_rpis.sh rpi1@192.168.1.42 rpi2@192.168.1.43
     with matching extra hardware into separate script runs if they differ.
 *   At the end, it prints each node's container IP (from `docker inspect`
     on that node) alongside its SSH target.
+
+#### Stable serial port names
+
+`/dev/ttyUSB<n>` and `/dev/ttyACM<n>` are numbered in enumeration order, so
+they change between boots and when a device drops off the bus and comes back
+while its old node is still held open. `/dev/serial/by-id/...` is stable only
+if the adapter has a unique USB serial; many don't (every CP2102 reports
+`0001`), so two of them on one Pi get the same by-id name.
+
+Give each bench device a short udev symlink instead: match a unique serial
+where there is one, otherwise the physical USB port (`ID_PATH`):
+
+```
+# /etc/udev/rules.d/99-<bench>.rules
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", ENV{ID_PATH}=="*-usb-0:1.4:1.0", SYMLINK+="dut-uart"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1915", ATTRS{idProduct}=="c00a", ATTRS{serial}=="<ppk2 serial>", ENV{ID_USB_INTERFACE_NUM}=="01", SYMLINK+="ppk2"
+```
+
+`udevadm info /dev/ttyUSB0 | grep -E 'ID_PATH=|ID_SERIAL_SHORT='` shows what
+to match on. Install the file with `UDEV_RULES_FILE=...` on
+`deploy_docker_to_rpis.sh`, then use `port: /dev/dut-uart` in the scenario.
+A container run with `-v /dev:/dev` sees the host's symlinks, and they follow
+a device that re-enumerates mid-run.
 
 #### Pulling results back from a node
 
@@ -427,7 +455,7 @@ ssh rpi1@192.168.1.42 \
      -v /home/rpi1/gora-testing-tool/firmware:/app/firmware:ro \
      -v /home/rpi1/gora-testing-tool/results:/app/results \
      gora-testing-tool:<tag> \
-     -t scenarios/tracker_usb_cycle.yml -f /app/firmware"
+     -t scenarios/propadz/tracker_usb_cycle.yml -f /app/firmware"
 ```
 
 *   Safe to run alongside an idle `gora-node`: the runner only touches the
@@ -442,7 +470,7 @@ ssh rpi1@192.168.1.42 \
     rebuild is needed. A scenario-only change (a new/edited `.yml`, no
     `main.py` or command-parser changes) can run against an older image by
     bind-mounting the file over the baked-in one instead of rebuilding:
-    add `-v /path/to/scenarios/tracker_usb_cycle.yml:/app/scenarios/tracker_usb_cycle.yml:ro`
+    add `-v /path/to/scenarios/propadz/tracker_usb_cycle.yml:/app/scenarios/propadz/tracker_usb_cycle.yml:ro`
     to the command above. A scenario that needs a command type or option the
     loaded image doesn't have yet still needs the full rebuild + redeploy.
 *   Flags needed follow the same rules as everywhere else in this doc —
@@ -570,7 +598,7 @@ commands:
 
 Notes:
 *   The tool log starts before the scenario is parsed, so a scenario that fails to load still leaves a log explaining why — as does a run that dies part-way, since every line is flushed as it is written.
-*   A DUT that resets mid-scenario (`!ProgramJlink`, a BLE write that reboots it) makes its USB console disappear and re-enumerate. That is handled: the reader reattaches and notes both events in the combined log. Output emitted while the port was down is lost, and a bench with several CDC devices may need a stable `/dev/serial/by-id/...` path.
+*   A DUT that resets mid-scenario (`!ProgramJlink`, a BLE write that reboots it) makes its USB console disappear and re-enumerate. That is handled: the reader reattaches and notes both events in the combined log. Output emitted while the port was down is lost, and a bench with several serial devices needs a stable port name (see [Stable serial port names](#stable-serial-port-names)).
 *   If the console **cannot be opened when the run starts**, the scenario aborts before any command executes rather than finishing with a convincing but empty device log.
 *   A board whose **console is also its programming port** (an ESP32 on `/dev/ttyUSB0`) cannot be captured and flashed at the same time — that port belongs to the USB-UART bridge, so it never disappears and two readers simply split its bytes between them. Hand it over around the flash with [`!DutLogControl`](#dutlogcontrol); a scenario that forgets to is rejected at load rather than failing its flash at random.
 *   The console and the shell (`--dut-cli`) must be **different ports**, and a scenario configuring both on one is rejected at load: one process reading a port is what makes framing a shell response possible at all.
@@ -589,12 +617,12 @@ Some questions a run raises are not lines a regex could match: *why did the GNSS
 `analysis/analyze.py` asks them. You give it a YAML file of questions and the files they are about; it uploads the files, asks one request per task, and writes the answers as markdown:
 
 ```bash
-python analysis/analyze.py --tasks scenarios/tracker.analysis.yml
+python analysis/analyze.py --tasks scenarios/propadz/tracker.analysis.yml
 python analysis/analyze.py --tasks questions.yml --files results/*.device.log
 ```
 
 ```yaml
-# scenarios/tracker.analysis.yml
+# scenarios/propadz/tracker.analysis.yml
 tasks:
   - name: "Session gaps"
     files:
@@ -633,12 +661,12 @@ Notes:
 
 #### 1. Running the NXP FRDM-RW612 J-Link flashing scenario:
 ```bash
-python main.py -t scenarios/jlink_test.yml -f /path/to/my/nxp/firmware
+python main.py -t scenarios/propadz/jlink_test.yml -f /path/to/my/nxp/firmware
 ```
 
 #### 2. Checking the DUT's card with `fsck`:
 ```bash
-python main.py -t scenarios/card_fsck.yml
+python main.py -t scenarios/propadz/card_fsck.yml
 ```
 The scenario only hands the card to the host and holds it there for three minutes, so
 `fsck.vfat -a /dev/sdX` can be run against the block device meanwhile - it mounts nothing,
@@ -647,7 +675,7 @@ DUT on, since the same port charges the board.
 
 #### 3. Stress-testing recording stops (`tracker_usb_cycle.yml`):
 ```bash
-python main.py -t scenarios/tracker_usb_cycle.yml -f firmware
+python main.py -t scenarios/propadz/tracker_usb_cycle.yml -f firmware
 ```
 Thirty cycles of recording on battery, then connecting USB, which stops the recording.
 A crash at the stop usually reboots straight into storage mode and passes every check,
@@ -656,7 +684,7 @@ so read the verdict from `device.log`: no `assert failed`, no
 
 #### 4. Holding the DUT powered (`power_hold.yml`):
 ```bash
-python main.py -t scenarios/power_hold.yml
+python main.py -t scenarios/propadz/power_hold.yml
 ```
 Switches the storage USB port and the DUT's relay on and holds them for an hour, for charging a
 flat battery or working on the board by hand. Stop it early with Ctrl-C (or
@@ -664,7 +692,7 @@ flat battery or working on the board by hand. Stop it early with Ctrl-C (or
 
 #### 5. Stress-testing power-loss recovery (`power_cycle_stress.yml`):
 ```bash
-python main.py -t scenarios/power_cycle_stress.yml -f firmware
+python main.py -t scenarios/propadz/power_cycle_stress.yml -f firmware
 ```
 Twenty cycles of recording on battery, then cutting relay power outright — no unmount, no
 warning — and restoring it. Each cycle only checks that the board reboots at all; the real
@@ -674,7 +702,7 @@ cut without needing an external `fsck`.
 
 #### 6. Stress-testing BLE reconnects (`ble_hrv_reconnect_stress.yml`):
 ```bash
-python main.py -t scenarios/ble_hrv_reconnect_stress.yml -f firmware
+python main.py -t scenarios/propadz/ble_hrv_reconnect_stress.yml -f firmware
 ```
 Fifteen cycles of dropping the simulated heart-rate sensor off the air and back
 (`!BleHrvSimSet`'s `bounce` action) while the tracker records, so it has to scan, connect,
@@ -685,7 +713,7 @@ the card must already carry a `configuration.json` whose `ble.hr_sensor_name` is
 
 #### 7. Calibration state (`calibration.yml`):
 ```bash
-python main.py -t scenarios/calibration.yml -f firmware
+python main.py -t scenarios/propadz/calibration.yml -f firmware
 ```
 Flashes the tracker, lets it record, then types `app calibrate start` with
 [`!DutLogSend`](#dutlogsend). Checks that `pot` is refused while recording, that the tracker
@@ -697,7 +725,16 @@ scoped `since: group`. Not yet run on the bench.
 
 ## 3. Supported Scenario Tags
 
-You can design custom test scenarios under `scenarios/` using the following YAML tags:
+Scenarios live in one folder per product, and `-t` takes the path to the file:
+
+*   `scenarios/propadz/`: Propadz scenarios (tracker, HRV, longevity, card, power).
+*   `scenarios/halo/`: Equihealth HALO (nRF52840 + nRF9151) regression scenarios, powered by a PPK2 and checked against Firebase.
+
+```bash
+python3 main.py -t scenarios/halo/halo_fs_01_mount_inventory_wipe.yml
+```
+
+You can design custom test scenarios under `scenarios/<product>/` using the following YAML tags:
 
 ### Validation expressions
 
@@ -825,6 +862,55 @@ Energizes or de-energizes one channel of an 8-channel relay board over the Raspb
 *   `pulse_s`: (Required unless `state` is given) Energizes the relay, waits this many seconds, then de-energizes it again — one command, for simulating a momentary button push. Mutually exclusive with `state`.
 *   `wait_after_s`: (Optional) Time in seconds to sleep after executing the change.
 
+### `!Ppk2`
+Powers the DUT from a Nordic Power Profiler Kit II in source-meter mode, and measures its current. Wraps `tools/ppk2` (standalone CLI: `python3 -m tools.ppk2.cli power on|off|cycle`, `measure`, `list`).
+*   `name`: (Optional) Descriptive log name.
+*   `action`: (Required) `power_on`, `power_off`, `power_cycle` or `measure`.
+*   `port`: (Optional) PPK2 serial port. Default: `$PPK2_PORT`, else USB auto-detect. Prefer a udev symlink such as `/dev/ppk2` (see [Stable serial port names](#stable-serial-port-names)).
+*   `voltage_mv`: (Optional) Source voltage for `power_on`/`power_cycle`, 800-5000. Default `3700`.
+*   `off_s`: (Optional) Off time for `power_cycle`. Default `2.0`.
+*   `duration_s`, `settle_s`: (Optional) Sampling window and settle time for `measure`. Defaults `2.0` and `0.1`.
+*   `validation`: (Optional, `measure` only) Variables: `{mean_ma}`, `{min_ma}`, `{max_ma}`, `{samples}`, `{duration_s}`.
+
+```yaml
+- !Ppk2
+  name: "Idle Current Below 12 mA"
+  action: measure
+  duration_s: 10
+  validation: "{mean_ma} < 12"
+```
+
+*   **The PPK2 port is exclusive.** Each command opens it, acts and closes it again, so `power_cycle` and `measure` can follow each other, but nothing else (e.g. a background `ppk2ctl measure`) may hold the port during the scenario.
+*   **A DUT left powered is switched off when the scenario ends**, including when it fails, like relays and USB ports.
+*   **On the HALO bench, an unpowered DUT fills the UART log with noise**: its console's RX line floats. A `!DutLogExpect` timing out on a log of binary garbage usually means the board never powered up.
+
+### `!FirebaseExpect`
+Polls a Firebase Realtime Database for the telemetry a HALO device uploaded, and checks its schema, completeness and timestamps. Wraps `tools/firebase_rtdb` (standalone CLI: `python3 -m tools.firebase_rtdb.cli --device-id halo_... --lookback-s 1800`).
+*   `name`: (Optional) Descriptive log name.
+*   `mark_checkpoint`: Saves the current time under a name, for a later `since`. A command with only `mark_checkpoint` makes no query.
+*   `node`: (Required unless `mark_checkpoint`) `firmware`, `device_stats`, `locations`, `biometrics`, `raw_ecg`, `raw_imu` or `raw_bioz`.
+*   `since`: (Optional) Lower bound for records: `run` (default), `command`, or a checkpoint name. `lookback_s` instead counts back from the command's start; `since_grace_s` (default `10`) widens either bound.
+*   `device_id`: (Optional) The device to query. Default: the id the DUT prints at boot (`Cloud unique device id:`), else an id seen in its upload URLs, else `$FIREBASE_DEVICE_ID`.
+*   `db_url`: (Optional) Database URL. Default: the HALO project database.
+*   `timeout_s`, `poll_interval_s`: (Optional) How long to keep polling until `validation` holds. Defaults `30` and `5`.
+*   `max_skew_s`: (Optional) Allowed difference between record timestamps and wall time. Default `120`.
+*   `validation`: (Required with `node`) Variables: `{count}`, `{valid}`, `{payload_valid}`, `{timestamps_valid}`, `{latest_valid}`, `{seq_contiguous}`, `{epoch_leaks}`, `{fix_count}`, `{cycle_seqs}`, `{min_gap_s}`, `{max_gap_s}`, `{max_skew_s}`, `{errors}`.
+
+```yaml
+- !FirebaseExpect
+  name: "Mark Test Start"
+  mark_checkpoint: "e2e_start"
+# ... DUT runs and uploads ...
+- !FirebaseExpect
+  name: "Device Stats Uploaded"
+  node: device_stats
+  since: "e2e_start"
+  validation: "{count} >= 4 and {valid} and {epoch_leaks} == 0"
+```
+
+*   `device_stats` checks only array indices 0-31, which the firmware keeps stable; newer firmware appends fields (40 in HALO 0.7.0) under the same schema version.
+*   The HALO database is read without authentication today. Once its rules are locked down, this tag needs a token.
+
 ### `!UsbSwitch`
 Switches power on one port of a UUGear MEGA4 USB hub, cutting VBUS to whatever is plugged into it — a hard power cycle of the device, not a soft reset. Wraps `tools/usb_hub` — see [its README](tools/usb_hub/README.md) for the `uhubctl`/udev setup, the Docker passthrough, and the standalone CLI/REPL.
 *   `name`: (Optional) Descriptive log name.
@@ -937,7 +1023,7 @@ Three things behave differently from the read-only actions:
 
 The card root itself (`path: "/"`) is rejected, and a path or glob resolving outside the mount is rejected — `"/../*"` reaches the test node's own filesystem otherwise, which is a check that genuinely fires rather than a theoretical one.
 
-`scenarios/tracker.yml` runs the full sequence end to end. The standalone CLI (`python3 tools/mass_storage/mass_storage.py -l 1-1.2 -p 1 discover`) drives the same code by hand, which is the way to confirm an eject reaches the firmware before a scenario depends on it.
+`scenarios/propadz/tracker.yml` runs the full sequence end to end. The standalone CLI (`python3 tools/mass_storage/mass_storage.py -l 1-1.2 -p 1 discover`) drives the same code by hand, which is the way to confirm an eject reaches the firmware before a scenario depends on it.
 
 ### `!ExecuteCommand` (or `!ExecuteCommand:`)
 Runs a host terminal command using shell execution.
@@ -1138,7 +1224,7 @@ A scenario waits for that moment **on the DUT's own console**, not here: the fir
 
 Asserting on `{bpm}` is pointless: a scenario that just set it is asserting on itself.
 
-See `scenarios/tracker_hrv.yml` for the whole flow, including the fault cases.
+See `scenarios/propadz/tracker_hrv.yml` for the whole flow, including the fault cases.
 
 ### `!MqttSubscribe`
 Opens a connection to an MQTT broker (built for AWS IoT Core) over mutual TLS and starts buffering messages from one or more topics. Wraps `tools/mqtt_listener` — see [its README](tools/mqtt_listener/README.md) for the standalone tool, certificate setup, and troubleshooting.
@@ -1244,7 +1330,7 @@ Three things to know:
 
     The expression syntax now lets you *write* that mistake, so it is worth stating plainly: this tag waits for its expression to become **true**, so a negative one — `'not matches({log}, r"PANIC")'` — is already true before the DUT has said anything and passes instantly, testing nothing. Assert what the DUT must say, not what it must not.
 
-**Waiting for something physical is the same tag with a longer `timeout_s`.** `scenarios/tracker.yml` waits for the tracker to catch a GNSS fix this way — the receiver reports its own progress, so no separate poll or CLI query is needed:
+**Waiting for something physical is the same tag with a longer `timeout_s`.** `scenarios/propadz/tracker.yml` waits for the tracker to catch a GNSS fix this way — the receiver reports its own progress, so no separate poll or CLI query is needed:
 
 ```yaml
   - !DutLogExpect:
@@ -1320,7 +1406,7 @@ Output the DUT emitted **while capture was stopped is gone**, not replayed — t
 
 Both states are idempotent: stopping twice, or resuming something already running, is not an error. The tag states what the capture's state should be, not a transition it must be correctly positioned to perform. Each handover is marked in the combined log (`DUT LOG PORT RELEASED` / `DUT LOG PORT RECLAIMED`), so the gap in the device log is explained rather than looking like a silent DUT.
 
-A board with a *separate* console — the RW612 in `scenarios/gateway.yml`, which logs on `/dev/ttyACM0` while being flashed over SWD — never needs this tag.
+A board with a *separate* console — the RW612 in `scenarios/propadz/gateway.yml`, which logs on `/dev/ttyACM0` while being flashed over SWD — never needs this tag.
 
 ### `!DutCli`
 Sends one command to the DUT's Zephyr shell over UART and, optionally, asserts on the reply. The other side of [`!DutLogExpect`](#dutlogexpect): rather than waiting for the DUT to volunteer something on its console, this *asks* it and checks the answer — for state the device will only report when queried (`gora status`), and for driving it (provisioning, resets) without a BLE or MQTT round trip. Wraps `tools/dut_cli`, which is also runnable standalone for poking at a device by hand:

@@ -1,7 +1,7 @@
 ---
 # Stress-tests the tracker's BLE reconnect path against its heart rate sensor.
 #
-#   python3 main.py -t scenarios/ble_hrv_reconnect_stress.yml -f firmware
+#   python3 main.py -t scenarios/propadz/ble_hrv_reconnect_stress.yml -f firmware
 #
 # A sensor going out of range, a strap losing contact hard enough to drop the
 # link, or the sensor's own reboot all look the same to the tracker: the

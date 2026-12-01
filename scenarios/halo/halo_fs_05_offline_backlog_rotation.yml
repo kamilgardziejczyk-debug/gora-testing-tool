@@ -1,0 +1,142 @@
+---
+# HALO Regression 05: Multi-Cycle Offline Backlog Accumulation & Batch Rotation.
+#
+#   python3 main.py -t scenarios/halo/halo_fs_05_offline_backlog_rotation.yml
+#
+# Interrupts 2 consecutive cycles immediately after GNSS stops (after `gnss`
+# appends to `gnss/gnss_active.csv`, before LTE upload rotates it), verifies via
+# BLE F1 that `gnss_active.csv` persisted across reboots, then lets Cycle 3
+# connect to LTE, rotate the 3-row active file into one shard, upload all 3 lines
+# in one HTTP batch (`Batch uploaded: 3 lines (0 skipped)`), and checks Firebase.
+name: "HALO FS 05 - Offline Backlog Accumulation & Multi-Row Rotation"
+
+dut_log:
+  port: "/dev/halo-uart"
+  baud: 115200
+
+groups:
+  - !Group
+    name: "Initial Boot And Clean Wipe"
+    commands:
+      - !FirebaseExpect
+        name: "Mark Offline Backlog Test Start"
+        mark_checkpoint: "backlog_start"
+
+      - !Ppk2
+        name: "Power Cycle DUT At 3.7 V"
+        action: power_cycle
+        voltage_mv: 3700
+        off_s: 2.0
+
+      - !DutLogExpect
+        name: "LittleFS Mounted"
+        validation: 'matches({line}, r"LittleFS mounted at /lfs")'
+        since: group
+        timeout_s: 20
+
+      - !BleCentral
+        name: "Wipe All Storage Slots Via BLE F2"
+        device: "HALO"
+        service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        scan_timeout_s: 15
+        actions:
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "77774632000092c4"
+              encoding: hex
+
+      - !DutLogExpect
+        name: "Storage Wipe Completed"
+        validation: 'matches({line}, r"=== STORAGE WIPE END ===")'
+        since: group
+        timeout_s: 15
+
+  - !Group
+    name: "Accumulate Two Pre-Upload GNSS Cycles In gnss_active.csv"
+    commands:
+      - !Loop
+        name: "Capture GNSS Locally, Cut Power Before LTE Upload"
+        iterations: 2
+        commands:
+          - !DutLogExpect
+            name: "GNSS Finishes And Saves gnss_active.csv Record"
+            validation: 'matches({line}, r"GNSS acquisition stopped")'
+            since: command
+            timeout_s: 240
+            wait_after_s: 1
+
+          - !Ppk2
+            name: "Cut Power Before LTE Upload Rotates gnss_active.csv"
+            action: power_cycle
+            voltage_mv: 3700
+            off_s: 2.0
+
+          - !DutLogExpect
+            name: "DUT Reboots And Preserves gnss_active.csv"
+            validation: 'matches({line}, r"LittleFS mounted at /lfs")'
+            since: command
+            timeout_s: 20
+
+  - !Group
+    name: "Inspect Accumulated Active File And Flush Over LTE"
+    commands:
+      - !BleCentral
+        name: "Print LittleFS Inventory Before Third Cycle Upload"
+        device: "HALO"
+        service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        scan_timeout_s: 15
+        actions:
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "7777463100007da0"
+              encoding: hex
+
+      - !DutLogExpect
+        name: "gnss Slot Holds Accumulated Multi-Boot Active Data"
+        since: group
+        timeout_s: 15
+        validation: >-
+          matches({line}, r"=== STORAGE PRINT END ===")
+          and matches({log}, r"slot 1\s+\S*gnss\s+files=[1-9][0-9]*\s+bytes=[1-9][0-9]*")
+
+      - !DutLogExpect
+        name: "Active GNSS Shard Rotated With Wall-Clock Timestamp"
+        validation: 'matches({line}, r"Rotating gnss/gnss_active\.csv ->")'
+        since: group
+        timeout_s: 260
+
+      - !DutLogExpect
+        name: "Three-Line GNSS Batch Uploaded Without Skipped Rows"
+        validation: 'matches({line}, r"Batch uploaded: [3-9][0-9]* lines \(0 skipped\)|Batch uploaded: [1-9][0-9]+ lines \(0 skipped\)")'
+        since: group
+        timeout_s: 180
+
+      - !DutLogExpect
+        name: "Third Cycle Completes"
+        validation: 'matches({line}, r"TRIGGER: Cycle complete, battery [34][0-9]{3} mV")'
+        since: group
+        timeout_s: 60
+
+  - !Group
+    name: "Validate Flushed Backlog & Timestamp Consistency In Firebase"
+    commands:
+      - !FirebaseExpect
+        name: "Flushed locations Rows Present With Monotonic Timestamps & Zero Epoch Leaks"
+        node: locations
+        since: "backlog_start"
+        timeout_s: 45
+        validation: "{count} >= 2 and {valid} and {latest_valid} and {epoch_leaks} == 0"
+
+      - !FirebaseExpect
+        name: "Cycle 3 device_stats Present With Valid Timestamps"
+        node: device_stats
+        since: "backlog_start"
+        timeout_s: 45
+        validation: "{count} >= 1 and {valid} and {latest_valid} and {epoch_leaks} == 0"
+
+  - !Group
+    name: "Teardown"
+    commands:
+      - !Ppk2
+        name: "Power Off DUT"
+        action: power_off

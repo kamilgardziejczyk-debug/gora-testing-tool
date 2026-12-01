@@ -1,7 +1,7 @@
 ---
 # Stress-tests recovery from an abrupt loss of power.
 #
-#   python3 main.py -t scenarios/power_cycle_stress.yml -f firmware
+#   python3 main.py -t scenarios/propadz/power_cycle_stress.yml -f firmware
 #
 # Pulling power on a recording device is not a graceful shutdown - the card
 # can be mid-write, the FAT allocation table half-updated. A brownout, a

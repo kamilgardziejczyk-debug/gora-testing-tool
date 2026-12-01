@@ -5,7 +5,7 @@ Depends on: the `validation` expression language (`wrappers/expression.py`), alr
 
 Implemented as `tools/mass_storage/` (discovery, mount lifecycle, file access,
 CLI) and `wrappers/dut_storage_wrapper.py` (the `!DutStorage` tag), with
-`scenarios/tracker.yml` running the full sequence. Section 6 records what each
+`scenarios/propadz/tracker.yml` running the full sequence. Section 6 records what each
 step became. The one thing still outstanding is section 7's first item: none
 of this has been run against a real tracker yet.
 
@@ -13,7 +13,7 @@ of this has been run against a real tracker yet.
 
 The tracker carries an SD card that it exposes to a host as a USB mass storage
 device. A test node can already switch that connection on and off — the hub
-port is wired and named in `scenarios/tracker.yml`:
+port is wired and named in `scenarios/propadz/tracker.yml`:
 
 ```yaml
 usb_hub:

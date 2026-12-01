@@ -1,7 +1,7 @@
 ---
 # Longevity: four hours of recording on battery at GNSS 18 Hz.
 #
-#   python3 main.py -t scenarios/longevity_18hz.yml -f firmware
+#   python3 main.py -t scenarios/propadz/longevity_18hz.yml -f firmware
 #
 # One of three identical runs (longevity_1hz, _10hz, _18hz) that differ only in
 # the gnss.rate_hz written to configuration.json before recording starts.

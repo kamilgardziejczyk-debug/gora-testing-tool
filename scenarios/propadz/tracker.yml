@@ -5,7 +5,7 @@
 # CI job: both name properties of the test *node*, not of the test, so they are
 # supplied per run instead of baked into the scenario. Run it as:
 #
-#   python3 main.py -t scenarios/tracker.yml -p /dev/ttyUSB0 -f ./firmware
+#   python3 main.py -t scenarios/propadz/tracker.yml -p /dev/ttyUSB0 -f ./firmware
 #
 # All four images of the OTA layout are written, in ascending address order -
 # bootloader at 0x0, partition table at 0x8000, otadata at 0x10000, app at
@@ -283,7 +283,7 @@ groups:
   # whether the battery curve explains a gap - live in
   # `tracker.analysis.yml` and are answered after the run, off the bench:
   #
-  #   python analysis/analyze.py --tasks scenarios/tracker.analysis.yml
+  #   python analysis/analyze.py --tasks scenarios/propadz/tracker.analysis.yml
   #
   # Nothing on the bench executes them: the scenario leaves logs and card
   # copies behind, and the questions are asked of those files afterwards. See

@@ -17,9 +17,11 @@ from wrappers import (
     DutLogSendWrapper,
     DutStorageWrapper,
     ExecuteCommandWrapper,
+    FirebaseExpectWrapper,
     MqttDisconnectWrapper,
     MqttExpectWrapper,
     MqttSubscribeWrapper,
+    Ppk2Wrapper,
     ProgramEsptoolWrapper,
     ProgramJlinkWrapper,
     RelayControlWrapper,
@@ -50,6 +52,8 @@ WRAPPER_BY_TAG = {
     "DutLogSend": DutLogSendWrapper,
     "DutCli": DutCliWrapper,
     "DutStorage": DutStorageWrapper,
+    "FirebaseExpect": FirebaseExpectWrapper,
+    "Ppk2": Ppk2Wrapper,
 }
 
 

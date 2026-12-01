@@ -1,7 +1,7 @@
 ---
 # Stress-tests the GNSS UART baud rate switch across application restarts.
 #
-#   python3 main.py -t scenarios/gnss_baud_restart_stress.yml -f firmware
+#   python3 main.py -t scenarios/propadz/gnss_baud_restart_stress.yml -f firmware
 #
 # The MAX-M10S powers up at 9600 baud and the firmware moves it to 115200
 # right after opening it. The console `reset` command restarts only the ESP32:

@@ -1,7 +1,7 @@
 ---
-# Longevity: four hours of recording on battery at GNSS 1 Hz.
+# Longevity: four hours of recording on battery at GNSS 10 Hz.
 #
-#   python3 main.py -t scenarios/longevity_1hz.yml -f firmware
+#   python3 main.py -t scenarios/propadz/longevity_10hz.yml -f firmware
 #
 # One of three identical runs (longevity_1hz, _10hz, _18hz) that differ only in
 # the gnss.rate_hz written to configuration.json before recording starts.
@@ -12,7 +12,7 @@
 # line every 10 s (queue depth, write and fsync times, bytes per source, card
 # free space, heap) for the release-tests analysis, and the session copied off
 # the card shows whether the CSV streams have gaps.
-name: "Tekpadz Longevity GNSS 1 Hz"
+name: "Tekpadz Longevity GNSS 10 Hz"
 
 dut_log:
   port: "/dev/ttyUSB0"
@@ -87,12 +87,12 @@ groups:
       # under /run/gora at this point. Only gnss.rate_hz is changed, the rest
       # of the file (the bench's HR sensor name) is kept.
       - !ExecuteCommand:
-        name: "Set GNSS Rate To 1 Hz"
+        name: "Set GNSS Rate To 10 Hz"
         command: >-
           python3 -c 'import glob, json, os;
           path = os.path.join(sorted(glob.glob("/run/gora/*/"))[0], "configuration.json");
           cfg = json.load(open(path)) if os.path.exists(path) else {};
-          cfg.setdefault("gnss", {})["rate_hz"] = 1;
+          cfg.setdefault("gnss", {})["rate_hz"] = 10;
           json.dump(cfg, open(path, "w"), indent=4)' && sync
 
       - !DutStorage:
@@ -105,7 +105,7 @@ groups:
         action: eject
 
   - !Group
-    name: "Recording Starts At 1 Hz"
+    name: "Recording Starts At 10 Hz"
     commands:
       # Disconnecting starts recording, and the config is read within a
       # second - in this group, so the since: group checks below see it.
@@ -117,13 +117,13 @@ groups:
 
       - !DutLogExpect:
         name: "Configuration Read From The Card"
-        validation: 'matches({line}, r"Loaded config: gnss.rate_hz = 1\b")'
+        validation: 'matches({line}, r"Loaded config: gnss.rate_hz = 10\b")'
         since: group
         timeout_s: 60
 
       - !DutLogExpect:
-        name: "GNSS Configured For 1 Hz"
-        validation: 'matches({line}, r"GNSS: GNSS rate 1 Hz")'
+        name: "GNSS Configured For 10 Hz"
+        validation: 'matches({line}, r"GNSS: GNSS rate 10 Hz")'
         since: group
         timeout_s: 30
 
