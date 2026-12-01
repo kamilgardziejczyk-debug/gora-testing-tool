@@ -20,6 +20,23 @@ NODE_NAMES = (
     "raw_bioz",
 )
 
+# Names of the `device_stats` data array, by index. Indices 2-39 are the
+# firmware's device_health CSV columns 1-38 (cloud_at.c, device_health_csv_to_telemetry).
+# agnss_stage/upload_stage: furthest enum lte_stage reached (6 = PDN up).
+# Modem values are raw AT indices: rsrp 0-97 (dBm = rsrp - 140), 256 = not
+# read; snr 128 = not read; reg_status is the +CEREG stat (1 home, 5 roaming);
+# cell_id/band 0 = unknown.
+DEVICE_STATS_FIELDS: tuple[str, ...] = (
+    "schema", "window_s", "cycle_seq", "uptime_s", "reset_count", "reset_reason",
+    "agnss_stage", "agnss_err", "upload_stage", "upload_err", "upload_reg_ms",
+    "rsrp", "snr", "reg_status", "cell_id", "band", "prev_rf_on_s", "prev_http_reqs",
+    "prev_http_fails", "modem_power_cycles", "battery_mv", "gnss_attempts", "gnss_fix",
+    "gnss_ttff_s", "gnss_agnss", "cereg_seen", "recovery_tried", "recovery_err",
+    "cops_mode", "scan_ops", "modem_latch_recoveries", "imu_fifo_overruns",
+    "chg_state", "chg_connects", "chg_on_s", "plmn", "emm_cause", "esm_cause",
+    "sim_state", "modem_event",
+)
+
 RAW_SPECS: dict[str, tuple[int, int, int, int]] = {
     "raw_ecg": (440, 560, 3500, 6500),
     "raw_imu": (440, 560, 3500, 6500),
@@ -46,6 +63,7 @@ class NodeValidationReport:
     max_gap_s: float = 0.0
     max_skew_s: float = 0.0
     errors: list[str] = field(default_factory=list)
+    records: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def valid(self) -> bool:
@@ -310,6 +328,28 @@ def _dispatch_payload_checks(
     return (pay_ok, True, [], 0, pay_errs, raw_ts_errs)
 
 
+def named_records(node: str, records: list[TimelineRecord]) -> list[dict[str, Any]]:
+    """Return `device_stats`/`locations` records as dicts with named fields.
+
+    Every dict carries `ts_ms`. Other nodes return an empty list: their payloads
+    are raw sensor chunks with nothing to assert on field by field."""
+    named: list[dict[str, Any]] = []
+    for rec in records:
+        payload = rec.payload if isinstance(rec.payload, dict) else {}
+        if node == "device_stats":
+            data = payload.get("data")
+            if not isinstance(data, list):
+                continue
+            row: dict[str, Any] = dict(zip(DEVICE_STATS_FIELDS, data))
+        elif node == "locations":
+            row = dict(payload)
+        else:
+            continue
+        row["ts_ms"] = rec.ts_ms
+        named.append(row)
+    return named
+
+
 def validate_node(
     client: FirebaseRtdbClient,
     node: str,
@@ -352,4 +392,5 @@ def validate_node(
         max_gap_s=round(max_gap, 3),
         max_skew_s=skew,
         errors=pay_errs + ts_errs,
+        records=named_records(node, records),
     )
