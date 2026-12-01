@@ -728,10 +728,10 @@ scoped `since: group`. Not yet run on the bench.
 Scenarios live in one folder per product, and `-t` takes the path to the file:
 
 *   `scenarios/propadz/`: Propadz scenarios (tracker, HRV, longevity, card, power).
-*   `scenarios/halo/`: Equihealth HALO (nRF52840 + nRF9151) regression scenarios, powered by a PPK2 and checked against Firebase. The CSV telemetry path (`halo_fs_02_csv_telemetry.yml`: device_stats, locations, firmware) and the sensor data path (`halo_fs_07_sensor_data.yml`: raw IMU/ECG/BioZ, biometrics) are separate scenarios, so a bench without ECG electrodes still gets a verdict on the first.
+*   `scenarios/halo/`: Equihealth HALO (nRF52840 + nRF9151) regression scenarios, powered by a PPK2 and checked against Firebase. What needs body sensors is kept apart from what does not, so a bench without ECG electrodes still gets a clean verdict on the rest: boot and storage (`halo_fs_01_boot_storage.yml`) vs sensor init and BLE sensor streams (`halo_fs_08_ble_sensor_streams.yml`), and the CSV telemetry upload (`halo_fs_02_csv_telemetry.yml`: device_stats, locations, firmware) vs the sensor data upload (`halo_fs_07_sensor_data.yml`: raw IMU/ECG/BioZ, biometrics).
 
 ```bash
-python3 main.py -t scenarios/halo/halo_fs_01_mount_inventory_wipe.yml
+python3 main.py -t scenarios/halo/halo_fs_01_boot_storage.yml
 ```
 
 You can design custom test scenarios under `scenarios/<product>/` using the following YAML tags:
