@@ -102,6 +102,13 @@ groups:
   - !Group
     name: "CSV Queues Do Not Build Up In LittleFS"
     commands:
+      - !Ppk2
+        name: "Verify Idle Current Between Cycles"
+        action: measure
+        duration_s: 2.0
+        settle_s: 0.5
+        validation: "2.0 <= {mean_ma} <= 12.0"
+
       - !BleCentral
         name: "Request LittleFS Inventory Via BLE F1"
         device: "HALO"
