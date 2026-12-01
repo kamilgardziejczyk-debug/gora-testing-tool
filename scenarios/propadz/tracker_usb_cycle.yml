@@ -1,7 +1,7 @@
 ---
 # Stress-tests the moment a recording stops.
 #
-#   python3 main.py -t scenarios/tracker_usb_cycle.yml -f firmware
+#   python3 main.py -t scenarios/propadz/tracker_usb_cycle.yml -f firmware
 #
 # Connecting USB ends a recording: the tracker stops its ADC stream while the
 # stream reader, on the other core, is usually in the middle of a scan. Before

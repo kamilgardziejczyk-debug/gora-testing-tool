@@ -1,27 +1,7 @@
 ---
-# Stress-tests the tracker's BLE reconnect path against its heart rate sensor.
-#
-#   python3 main.py -t scenarios/ble_hrv_reconnect_stress.yml -f firmware
-#
-# A sensor going out of range, a strap losing contact hard enough to drop the
-# link, or the sensor's own reboot all look the same to the tracker: the
-# peripheral falls off the air and has to be found, connected to and
-# subscribed to again from nothing. !BleHrvSimSet's `bounce` action is built
-# for exactly this - it drops the simulated sensor and brings it back,
-# forcing a real reconnect rather than a resumed one. One bounce exercises
-# one reconnect; this runs fifteen.
-#
-# PREREQUISITE, same as tracker_hrv.yml: the card must already carry a
-# configuration.json whose ble.hr_sensor_name is exactly "GoraHRV_01".
-#
-# Each cycle bounces the sensor, then waits on the tracker's own console for
-# the same three-line sequence a fresh boot goes through: it finds the
-# sensor, discovers the Heart Rate characteristic, and logs a measurement.
-# Every check in the loop is since: command, deliberately - the tracker
-# printed all three lines on the very first connect too, so the default
-# whole-run scope would let cycle two pass against cycle one's lines without
-# the tracker having reconnected at all.
-name: "Tekpadz HRV Reconnect Stress"
+# Reproducer for the BT controller crash on connect: 60 sensor drops and reconnects.
+
+name: "Tekpadz BLE Crash Repro (60 reconnects)"
 
 dut_log:
   port: "/dev/ttyUSB0"
@@ -62,6 +42,41 @@ groups:
       - !DutLogExpect:
         name: "Tracker Hands The Card To The Host"
         validation: 'matches({line}, "USB Storage is now ACTIVE")'
+        timeout_s: 60
+
+  - !Group
+    name: "Flashing"
+    commands:
+      - !DutLogControl
+        name: "Release The Console For Flashing"
+        state: 0
+
+      # Addresses follow flash_files in the build's flasher_args.json.
+      - !ProgramEsptool:
+        name: "Flash The Tracker"
+        bootloader: "bootloader.bin"
+        bootloader_address: 0x0
+        partition_table: "partition-table.bin"
+        partition_table_address: 0x8000
+        ota_data: "ota_data_initial.bin"
+        ota_data_address: 0x10000
+        firmware: "tekpadz.bin"
+        address: 0x20000
+        port: "/dev/ttyUSB0"
+        timeout_s: 30
+
+  - !Group
+    name: "Console Back"
+    commands:
+      - !DutLogControl
+        name: "Capture The Console Again"
+        state: 1
+        wait_after_s: 1
+
+      - !DutLogExpect:
+        name: "Tracker Hands The Card To The Host After Flashing"
+        validation: 'matches({line}, "USB Storage is now ACTIVE")'
+        since: group
         timeout_s: 60
 
   - !Group
@@ -118,7 +133,7 @@ groups:
     commands:
       - !Loop
         name: "Drop The Link, Then Verify The Tracker Reconnects"
-        iterations: 15
+        iterations: 60
         commands:
           - !BleHrvSimSet:
             name: "Drop Off The Air And Come Back"
@@ -139,7 +154,7 @@ groups:
             name: "Tracker Resumes Logging Measurements"
             validation: 'matches({line}, r"HR: \d+ bpm")'
             since: command
-            timeout_s: 60
+            timeout_s: 120
 
   - !Group
     name: "Stop And Check What Was Recorded"

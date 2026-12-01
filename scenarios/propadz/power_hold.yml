@@ -2,7 +2,7 @@
 # Powers the DUT and leaves it that way, for charging a flat battery or for
 # working on the board by hand.
 #
-#   python3 main.py -t scenarios/power_hold.yml
+#   python3 main.py -t scenarios/propadz/power_hold.yml
 #
 # The relay and the hub port are held by the run itself: a scenario's cleanup
 # releases the relay when it ends, so the hold is a command that simply takes a

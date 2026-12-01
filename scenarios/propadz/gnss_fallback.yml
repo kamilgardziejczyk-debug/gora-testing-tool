@@ -1,7 +1,7 @@
 ---
 # GNSS rate fallback: with no position the rate steps down 18 -> 10 -> 1 Hz.
 #
-#   python3 main.py -t scenarios/gnss_fallback.yml -f firmware
+#   python3 main.py -t scenarios/propadz/gnss_fallback.yml -f firmware
 #
 # Needs a board that cannot get a fix: antenna disconnected (or a shielded box).
 #

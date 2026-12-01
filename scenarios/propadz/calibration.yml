@@ -1,7 +1,7 @@
 ---
 # Exercises the tracker's calibration state over its console.
 #
-#   python3 main.py -t scenarios/calibration.yml -f firmware
+#   python3 main.py -t scenarios/propadz/calibration.yml -f firmware
 #
 # Calibration is entered by typing `app calibrate start` while recording: the
 # tracker stops recording, unmounts the card and waits for a restart. In that

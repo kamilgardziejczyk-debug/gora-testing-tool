@@ -19,3 +19,5 @@ from .dut_cli_wrapper import DutCliWrapper
 from .mqtt_subscribe_wrapper import MqttSubscribeWrapper
 from .mqtt_expect_wrapper import MqttExpectWrapper
 from .mqtt_disconnect_wrapper import MqttDisconnectWrapper
+from .firebase_expect_wrapper import FirebaseExpectWrapper
+from .ppk2_wrapper import Ppk2Wrapper, cleanup_all as ppk2_cleanup_all

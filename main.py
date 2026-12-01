@@ -25,6 +25,7 @@ from wrappers import (
     ble_hrv_registry,
     dut_storage_restore_all,
     mqtt_registry,
+    ppk2_cleanup_all,
     relay_cleanup_all,
     usb_switch_restore_all,
 )
@@ -519,6 +520,7 @@ def run_scenario(
         ble_hrv_registry.close_all()
         mqtt_registry.close_all()
         relay_cleanup_all()
+        ppk2_cleanup_all()
         # Before the USB ports are restored: an unmount must happen while the
         # card's device still exists, and usb_switch_restore_all can power a
         # port back on but never puts back one this scenario cut.

@@ -2,7 +2,7 @@
 # Hands the DUT's card to the host and holds it there, so `fsck.vfat` can be run
 # against it from a second container while this scenario waits.
 #
-#   python3 main.py -t scenarios/card_fsck.yml
+#   python3 main.py -t scenarios/propadz/card_fsck.yml
 #
 # The card is not mounted here: fsck needs the block device to itself, and the
 # scenario's job is only to expose it, keep it exposed, and hand it back

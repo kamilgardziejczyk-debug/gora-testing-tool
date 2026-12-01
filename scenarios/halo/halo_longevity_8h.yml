@@ -1,0 +1,207 @@
+---
+# HALO Positive Longevity Test: 8 Hours (25 Cycles @ 20-Minute Production Schedule).
+#
+#   python3 main.py -t scenarios/halo/halo_longevity_8h.yml
+#
+# Requirements:
+#   - Firmware built with production schedule (`CONFIG_APP_FIELD_TEST_SCHEDULE=y`):
+#       * Monitor + GNSS + LTE upload every 1200 s (first at 20 s -> 25 cycles = 8h 00m 20s)
+#       * Biometrics Kinetica window every 600 s (~48 windows in 8h)
+#       * Raw ECG (4x5s) & Raw IMU (4x5s) every 1800 s (~16 triggers = 64 chunks each in 8h)
+#       * Raw BioZ (2x30s) every 3600 s (~8 triggers = 16 chunks in 8h)
+#   - DUT console on /dev/halo-uart (115200)
+#   - Nordic PPK2 supplying 3700 mV (/dev/ppk2 or USB auto-detect)
+#   - GNSS antenna placed with sky/window visibility (Variant A)
+name: "HALO Positive Longevity 8h (Production 20-Min Upload Schedule)"
+
+dut_log:
+  port: "/dev/halo-uart"
+  baud: 115200
+
+groups:
+  - !Group
+    name: "Boot Production Firmware, Verify Schedule, And Wipe LittleFS"
+    commands:
+      - !FirebaseExpect
+        name: "Mark 8-Hour Longevity Start Timestamp"
+        mark_checkpoint: "longevity_8h_start"
+
+      - !Ppk2
+        name: "Power Cycle DUT At 3.7 V"
+        action: power_cycle
+        voltage_mv: 3700
+        off_s: 2.0
+
+      - !DutLogExpect
+        name: "Guard: Firmware Uses Production 1200 s Monitor Schedule"
+        validation: 'matches({line}, r"Monitor Mode periodic trigger enabled \(period=1200 s\)")'
+        since: group
+        timeout_s: 20
+
+      - !DutLogExpect
+        name: "Cloud Unique Device ID Logged"
+        validation: 'matches({line}, r"Cloud unique device id:\s*halo_[0-9a-f]{16}")'
+        since: group
+        timeout_s: 20
+
+      - !DutLogExpect
+        name: "Application Banner & LittleFS Mount"
+        validation: 'matches({line}, r"LittleFS mounted at /lfs")'
+        since: group
+        timeout_s: 20
+
+      - !BleCentral
+        name: "Wipe LittleFS Clean Before Cycle 1 Starts"
+        device: "HALO"
+        service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        scan_timeout_s: 15
+        actions:
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "77774632000092c4"
+              encoding: hex
+
+      - !DutLogExpect
+        name: "LittleFS Wipe Finished"
+        validation: 'matches({line}, r"=== STORAGE WIPE END ===")'
+        since: group
+        timeout_s: 15
+
+  - !Group
+    name: "Eight Hours Of Production Cycles (25 Cycles x 20 Minutes)"
+    commands:
+      - !Loop
+        name: "Production 20-Minute GNSS + LTE Upload Cycle"
+        iterations: 25
+        commands:
+          - !DutLogExpect
+            name: "Monitor Timer Triggered"
+            validation: 'matches({line}, r"TRIGGER: Mnonitor Mode Timer event")'
+            since: command
+            timeout_s: 1320
+
+          - !DutLogExpect
+            name: "GNSS Acquisition Completed Cleanly"
+            validation: 'matches({line}, r"GNSS acquisition stopped")'
+            since: command
+            timeout_s: 220
+
+          - !DutLogExpect
+            name: "LTE Network Connected For Upload"
+            validation: 'matches({line}, r"Connected to (?:the )?LTE network")'
+            since: command
+            timeout_s: 150
+
+          - !DutLogExpect
+            name: "Batch Uploaded With Zero Skipped Lines"
+            validation: 'matches({line}, r"Batch uploaded: [1-9][0-9]* lines \(0 skipped\)")'
+            since: command
+            timeout_s: 240
+
+          - !DutLogExpect
+            name: "Cycle Completed With Valid Supply Voltage"
+            validation: 'matches({line}, r"TRIGGER: Cycle complete, battery [34][0-9]{3} mV")'
+            since: command
+            timeout_s: 90
+
+  - !Group
+    name: "Post-8h Idle Current And LittleFS Cleanliness Check"
+    commands:
+      - !Ppk2
+        name: "Verify Idle Current After 8h Shows Zero Peripheral Leak"
+        action: measure
+        duration_s: 3.0
+        settle_s: 1.0
+        validation: "2.0 <= {mean_ma} <= 12.0"
+
+      - !BleCentral
+        name: "Inspect LittleFS Inventory After 8 Hours Via BLE F1"
+        device: "HALO"
+        service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        scan_timeout_s: 15
+        actions:
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "7777463100007da0"
+              encoding: hex
+
+      - !DutLogExpect
+        name: "All Raw Stores Drained To Zero Files After Cycle 25"
+        since: group
+        timeout_s: 20
+        validation: >-
+          matches({line}, r"=== STORAGE PRINT END ===")
+          and matches({log}, r"raw\s+\S*ecg\s+files=0\s+bytes=0")
+          and matches({log}, r"raw\s+\S*imu\s+files=0\s+bytes=0")
+          and matches({log}, r"raw\s+\S*bioz\s+files=0\s+bytes=0")
+
+  - !Group
+    name: "Post-8h Firebase RTDB Completeness & Timestamp Audit"
+    commands:
+      - !FirebaseExpect
+        name: "Firmware Metadata Matches Booted DUT Versions"
+        node: firmware
+        since: "longevity_8h_start"
+        timeout_s: 60
+        validation: "{count} == 1 and {valid}"
+
+      - !FirebaseExpect
+        name: "All 25 device_stats Cycles Present, Contiguous cycle_seq (Zero Reboots), Valid Timestamps"
+        node: device_stats
+        since: "longevity_8h_start"
+        timeout_s: 60
+        validation: >-
+          {count} == 25
+          and {valid}
+          and {seq_contiguous}
+          and {latest_valid}
+          and {max_gap_s} <= 1800
+          and {epoch_leaks} == 0
+
+      - !FirebaseExpect
+        name: "All 25 Location Records Present With >= 20 Real GNSS Fixes & Valid Timestamps"
+        node: locations
+        since: "longevity_8h_start"
+        timeout_s: 60
+        validation: >-
+          {count} == 25
+          and {fix_count} >= 20
+          and {valid}
+          and {latest_valid}
+          and {max_gap_s} <= 1800
+          and {epoch_leaks} == 0
+
+      - !FirebaseExpect
+        name: "8h Biometrics Windows (>= 44 x 10-Min Windows) Complete & Monotonic"
+        node: biometrics
+        since: "longevity_8h_start"
+        timeout_s: 60
+        validation: "{count} >= 44 and {valid} and {max_gap_s} <= 1500 and {epoch_leaks} == 0"
+
+      - !FirebaseExpect
+        name: "8h Raw ECG Chunks (>= 56 x ~500B Base64 Chunks) Complete & Monotonic"
+        node: raw_ecg
+        since: "longevity_8h_start"
+        timeout_s: 60
+        validation: "{count} >= 56 and {valid} and {epoch_leaks} == 0"
+
+      - !FirebaseExpect
+        name: "8h Raw IMU Chunks (>= 56 x ~500B Base64 Chunks) Complete & Monotonic"
+        node: raw_imu
+        since: "longevity_8h_start"
+        timeout_s: 60
+        validation: "{count} >= 56 and {valid} and {epoch_leaks} == 0"
+
+      - !FirebaseExpect
+        name: "8h Raw BioZ Chunks (>= 14 x 30s Chunks) Present With Valid Timestamps"
+        node: raw_bioz
+        since: "longevity_8h_start"
+        timeout_s: 60
+        validation: "{count} >= 14 and {timestamps_valid} and {epoch_leaks} == 0"
+
+  - !Group
+    name: "Teardown"
+    commands:
+      - !Ppk2
+        name: "Power Off DUT After 8-Hour Run"
+        action: power_off

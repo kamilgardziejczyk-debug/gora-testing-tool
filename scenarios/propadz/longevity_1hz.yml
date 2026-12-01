@@ -1,0 +1,227 @@
+---
+# Longevity: four hours of recording on battery at GNSS 1 Hz.
+#
+#   python3 main.py -t scenarios/propadz/longevity_1hz.yml -f firmware
+#
+# One of three identical runs (longevity_1hz, _10hz, _18hz) that differ only in
+# the gnss.rate_hz written to configuration.json before recording starts.
+#
+# The run itself checks only that the board stays alive: every ten minutes the
+# periodic "SD diag", "GNSS buf", "IMU buf" and "Power diag" lines must still be
+# coming. The interesting part is afterwards - device.log holds one SD diag
+# line every 10 s (queue depth, write and fsync times, bytes per source, card
+# free space, heap) for the release-tests analysis, and the session copied off
+# the card shows whether the CSV streams have gaps.
+name: "Tekpadz Longevity GNSS 1 Hz"
+
+dut_log:
+  port: "/dev/ttyUSB0"
+  baud: 115200
+
+usb_hub:
+  ports:
+    dut_storage: 3
+
+groups:
+  - !Group
+    name: "Initialization"
+    commands:
+      - !UsbSwitch
+        name: "Connect storage USB"
+        port: dut_storage
+        state: 1
+        wait_after_s: 1
+
+      - !RelayControl
+        name: "Turn on the device"
+        relay: 1
+        state: 1
+        wait_after_s: 1
+
+  - !Group
+    name: "Flashing"
+    commands:
+      - !DutLogControl
+        name: "Release The Console For Flashing"
+        state: 0
+
+      # Addresses follow flash_files in the build's flasher_args.json.
+      - !ProgramEsptool:
+        name: "Flash The Tracker"
+        bootloader: "bootloader.bin"
+        bootloader_address: 0x0
+        partition_table: "partition-table.bin"
+        partition_table_address: 0x8000
+        ota_data: "ota_data_initial.bin"
+        ota_data_address: 0x10000
+        firmware: "tekpadz.bin"
+        address: 0x20000
+        port: "/dev/ttyUSB0"
+        timeout_s: 30
+
+  - !Group
+    name: "Prepare The Card"
+    commands:
+      - !DutLogControl
+        name: "Capture The Console Again"
+        state: 1
+        wait_after_s: 1
+
+      - !DutLogExpect:
+        name: "Device Hands The Card To The Host"
+        validation: 'matches({line}, "USB Storage is now ACTIVE")'
+        timeout_s: 30
+
+      - !DutStorage:
+        name: "Mount The Card"
+        port: dut_storage
+        action: mount
+        mode: rw
+
+      - !DutStorage:
+        name: "Clear The Session Directories"
+        action: delete
+        path: "/session_*"
+
+      # DutStorage has no write action; the card is the only thing mounted
+      # under /run/gora at this point. Only gnss.rate_hz is changed, the rest
+      # of the file (the bench's HR sensor name) is kept.
+      - !ExecuteCommand:
+        name: "Set GNSS Rate To 1 Hz"
+        command: >-
+          python3 -c 'import glob, json, os;
+          path = os.path.join(sorted(glob.glob("/run/gora/*/"))[0], "configuration.json");
+          cfg = json.load(open(path)) if os.path.exists(path) else {};
+          cfg.setdefault("gnss", {})["rate_hz"] = 1;
+          json.dump(cfg, open(path, "w"), indent=4)' && sync
+
+      - !DutStorage:
+        name: "Unmount The Card"
+        action: unmount
+
+      - !DutStorage:
+        name: "Eject The Card"
+        port: dut_storage
+        action: eject
+
+  - !Group
+    name: "Recording Starts At 1 Hz"
+    commands:
+      # Disconnecting starts recording, and the config is read within a
+      # second - in this group, so the since: group checks below see it.
+      - !UsbSwitch
+        name: "Disconnect storage USB - the tracker starts recording"
+        port: dut_storage
+        state: 0
+        wait_after_s: 1
+
+      - !DutLogExpect:
+        name: "Configuration Read From The Card"
+        validation: 'matches({line}, r"Loaded config: gnss.rate_hz = 1\b")'
+        since: group
+        timeout_s: 60
+
+      - !DutLogExpect:
+        name: "GNSS Configured For 1 Hz"
+        validation: 'matches({line}, r"GNSS: GNSS rate 1 Hz")'
+        since: group
+        timeout_s: 30
+
+      - !DutLogExpect:
+        name: "GNSS Positioning Started"
+        validation: 'matches({line}, r"GNSS_TASK: GNSS positioning started")'
+        since: group
+        timeout_s: 30
+
+      - !DutLogExpect:
+        name: "GNSS Fix"
+        validation: 'matches({line}, r"GNSS FIX ACQUIRED")'
+        since: group
+        timeout_s: 300
+
+  - !Group
+    name: "Record For Four Hours"
+    commands:
+      - !Loop
+        name: "Ten Minutes Of Recording"
+        iterations: 24
+        commands:
+          - !ExecuteCommand:
+            name: "Record"
+            command: "sleep 600"
+            timeout_s: 660
+
+          - !DutLogExpect:
+            name: "SD Card Still Logging"
+            validation: 'matches({line}, r"SD diag: uptime_ms=")'
+            since: command
+            timeout_s: 20
+
+          - !DutLogExpect:
+            name: "GNSS Still Sampling"
+            validation: 'matches({line}, r"GNSS buf: uptime_ms=")'
+            since: command
+            timeout_s: 20
+
+          - !DutLogExpect:
+            name: "IMU Still Sampling"
+            validation: 'matches({line}, r"IMU buf: uptime_ms=")'
+            since: command
+            timeout_s: 20
+
+          - !DutLogExpect:
+            name: "Power Diag Still Coming"
+            validation: 'matches({line}, r"Power diag: ")'
+            since: command
+            timeout_s: 60
+
+  - !Group
+    name: "Collect The Session"
+    commands:
+      - !UsbSwitch
+        name: "Connect storage USB - recording stops"
+        port: dut_storage
+        state: 1
+        wait_after_s: 1
+
+      # since: group - this line already appeared once in "Prepare The Card".
+      - !DutLogExpect:
+        name: "Device Hands The Card To The Host Again"
+        validation: 'matches({line}, "USB Storage is now ACTIVE")'
+        since: group
+        timeout_s: 60
+
+      - !DutStorage:
+        name: "Mount The Card"
+        port: dut_storage
+        action: mount
+
+      - !DutStorage:
+        name: "Copy The Session Off The Card"
+        action: copy_from
+        path: "/session*"
+        dest: "../results/sd"
+        validation: "len({copied}) >= 1"
+
+      - !DutStorage:
+        name: "Unmount The Card"
+        action: unmount
+
+      - !DutStorage:
+        name: "Eject The Card"
+        port: dut_storage
+        action: eject
+
+  - !Group
+    name: "Teardown"
+    commands:
+      - !UsbSwitch
+        name: "Disconnect storage USB"
+        port: dut_storage
+        state: 0
+        wait_after_s: 1
+
+      - !RelayControl
+        name: "Turn off the device"
+        relay: 1
+        state: 0

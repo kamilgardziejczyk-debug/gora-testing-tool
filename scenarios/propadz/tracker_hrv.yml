@@ -7,7 +7,7 @@
 # every measurement to /sdcard/session_NNN/tekpadz_hr.csv - one row per RR
 # interval. This scenario supplies the sensor it is looking for.
 #
-#   python3 main.py -t scenarios/tracker_hrv.yml
+#   python3 main.py -t scenarios/propadz/tracker_hrv.yml
 #
 # PREREQUISITE: the card must already carry a configuration.json whose
 # ble.hr_sensor_name is exactly "GoraHRV_01". Nothing here writes it -

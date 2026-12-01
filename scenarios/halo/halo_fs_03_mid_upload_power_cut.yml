@@ -1,0 +1,133 @@
+---
+# HALO Regression 03: Mid-Upload Power Cut & Staged `*_upload.csv` Recovery.
+#
+#   python3 main.py -t scenarios/halo/halo_fs_03_mid_upload_power_cut.yml
+#
+# Verifies that cutting 3.7 V power immediately after a shard is staged as
+# `device_health/device_health_upload.csv` preserves the upload file across
+# boot (`wipe_below_threshold`), retries it on the next LTE session, and leaves
+# monotonic timestamps without `1970-01` epoch leaks in Firebase.
+name: "HALO FS 03 - Mid-Upload Power Cut & Staged Shard Recovery"
+
+dut_log:
+  port: "/dev/halo-uart"
+  baud: 115200
+
+groups:
+  - !Group
+    name: "Cycle 1 Clean Boot, Wipe, And Time-Synced Upload"
+    commands:
+      - !FirebaseExpect
+        name: "Mark Scenario Start"
+        mark_checkpoint: "cut_test_start"
+
+      - !Ppk2
+        name: "Power Cycle DUT At 3.7 V"
+        action: power_cycle
+        voltage_mv: 3700
+        off_s: 2.0
+
+      - !DutLogExpect
+        name: "LittleFS Mounted"
+        validation: 'matches({line}, r"LittleFS mounted at /lfs")'
+        since: group
+        timeout_s: 20
+
+      - !BleCentral
+        name: "Wipe LittleFS Clean"
+        device: "HALO"
+        service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        scan_timeout_s: 15
+        actions:
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "77774632000092c4"
+              encoding: hex
+
+      - !DutLogExpect
+        name: "Wipe Finished"
+        validation: 'matches({line}, r"=== STORAGE WIPE END ===")'
+        since: group
+        timeout_s: 15
+
+      - !DutLogExpect
+        name: "First Monitor Cycle Completes Cleanly"
+        validation: 'matches({line}, r"TRIGGER: Cycle complete, battery [34][0-9]{3} mV")'
+        since: group
+        timeout_s: 420
+
+  - !Group
+    name: "Cycle 2 Fault Injection - Cut Power Right As Shard Is Staged"
+    commands:
+      - !DutLogExpect
+        name: "Wait For Shard Staged As device_health_upload.csv"
+        validation: 'matches({line}, r"staged for upload as \S*device_health_upload\.csv")'
+        since: group
+        timeout_s: 540
+
+      - !Ppk2
+        name: "Hard Power Cut Mid-Upload"
+        action: power_off
+        wait_after_s: 3
+
+  - !Group
+    name: "Reboot And Verify Staged Upload File Survived Boot Wipe"
+    commands:
+      - !Ppk2
+        name: "Restore 3.7 V Power"
+        action: power_on
+        voltage_mv: 3700
+
+      - !DutLogExpect
+        name: "LittleFS Re-Mounts Cleanly After Brownout"
+        validation: 'matches({line}, r"LittleFS mounted at /lfs")'
+        since: group
+        timeout_s: 20
+
+      - !BleCentral
+        name: "Inspect Preserved Files Via BLE F1 Before Upload"
+        device: "HALO"
+        service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        scan_timeout_s: 15
+        actions:
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "7777463100007da0"
+              encoding: hex
+
+      - !DutLogExpect
+        name: "device_health Slot Holds Non-Empty Staged Data"
+        since: group
+        timeout_s: 15
+        validation: >-
+          matches({line}, r"=== STORAGE PRINT END ===")
+          and matches({log}, r"slot 0\s+\S*device_health\s+files=[1-9][0-9]*\s+bytes=[1-9][0-9]*")
+
+      - !DutLogExpect
+        name: "Staged Upload File Is Retried And Removed After Transfer"
+        validation: 'matches({line}, r"already staged from previous attempt, retrying|removed after successful transfer")'
+        since: group
+        timeout_s: 420
+
+      - !DutLogExpect
+        name: "Recovery Cycle Completes"
+        validation: 'matches({line}, r"TRIGGER: Cycle complete, battery [34][0-9]{3} mV")'
+        since: group
+        timeout_s: 180
+
+  - !Group
+    name: "Verify Recovered Telemetry & Timestamp Integrity In Firebase"
+    commands:
+      - !FirebaseExpect
+        name: "All Cycles Present With Monotonic Timestamps And Zero 1970-01 Leaks"
+        node: device_stats
+        since: "cut_test_start"
+        timeout_s: 45
+        validation: "{count} >= 2 and {valid} and {latest_valid} and {epoch_leaks} == 0"
+
+  - !Group
+    name: "Teardown"
+    commands:
+      - !Ppk2
+        name: "Power Off DUT"
+        action: power_off
