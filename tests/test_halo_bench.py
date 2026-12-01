@@ -12,7 +12,11 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from tools.firebase_rtdb.client import TimelineRecord  # noqa: E402
-from tools.firebase_rtdb.validators import _check_device_stats_records  # noqa: E402
+from tools.firebase_rtdb.validators import (  # noqa: E402
+    DEVICE_STATS_FIELDS,
+    _check_device_stats_records,
+    named_records,
+)
 from tools.ppk2 import device as ppk2_device  # noqa: E402
 from tools.ppk2.protocol import (  # noqa: E402
     CMD_AVERAGE_STOP,
@@ -45,6 +49,33 @@ class DeviceStatsLengthTests(unittest.TestCase):
         ok, _, _, errors = _check_device_stats_records([stats_record(31)])
         self.assertFalse(ok)
         self.assertIn(">= 32", errors[0])
+
+
+class NamedRecordsTests(unittest.TestCase):
+    def test_device_stats_fields_named_by_index(self):
+        rec = stats_record(40)
+        rec.payload["data"][13] = 5
+        rec.payload["data"][35] = 26003
+        row = named_records("device_stats", [rec])[0]
+        self.assertEqual(len(DEVICE_STATS_FIELDS), 40)
+        self.assertEqual(row["reg_status"], 5)
+        self.assertEqual(row["plmn"], 26003)
+        self.assertEqual(row["battery_mv"], 3700)
+        self.assertEqual(row["ts_ms"], rec.ts_ms)
+
+    def test_short_device_stats_only_names_present_fields(self):
+        row = named_records("device_stats", [stats_record(32)])[0]
+        self.assertIn("imu_fifo_overruns", row)
+        self.assertNotIn("plmn", row)
+
+    def test_locations_keep_payload_fields(self):
+        rec = TimelineRecord(key="t_1", ts_ms=1, month="2026-12",
+                             payload={"fix": 1, "latitude": 54.3, "longitude": 18.5})
+        self.assertEqual(named_records("locations", [rec])[0]["latitude"], 54.3)
+
+    def test_raw_nodes_have_no_records(self):
+        rec = TimelineRecord(key="t_1", ts_ms=1, month="2026-12", payload={"data": "AAAA"})
+        self.assertEqual(named_records("raw_ecg", [rec]), [])
 
 
 class FakeSerial:

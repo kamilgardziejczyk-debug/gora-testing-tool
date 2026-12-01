@@ -1,13 +1,23 @@
 ---
-# HALO Regression 02: Positive End-to-End LittleFS -> LTE -> Firebase Completeness & Timestamps.
+# HALO Regression 07: Sensor Data Path (raw IMU/ECG/BioZ chunks and biometrics) Into Firebase.
 #
-#   python3 main.py -t scenarios/halo/halo_fs_02_firebase_e2e_completeness.yml
+#   python3 main.py -t scenarios/halo/halo_fs_07_sensor_data.yml
 #
-# Requires dev schedule firmware (`CONFIG_APP_FIELD_TEST_SCHEDULE=n`, period=300 s):
-#   - 4 Monitor cycles (~21 min total) exercise all 6 LittleFS storage trees:
-#     device_health, gnss, biometric_stats, ecg (4x5s), imu (4x5s), bioz (2x30s)
-#   - Validates LittleFS cleanup via BLE F1 and all 7 Firebase RTDB nodes via !FirebaseExpect.
-name: "HALO FS 02 - Positive Firebase E2E Completeness & Timestamps"
+# Covers what the body sensors produce: periodic raw captures (BMI270 IMU,
+# MAX30001 ECG and BioZ) stored as raw LittleFS files and uploaded as base64
+# chunks, and the Kinetica biometrics windows. The CSV telemetry path
+# (device_stats, locations) is halo_fs_02_csv_telemetry.yml.
+#
+# Bench notes:
+#   - raw IMU needs nothing attached.
+#   - raw ECG/BioZ are captured with open leads too, so their upload path is
+#     tested without electrodes; the signal content is not.
+#   - biometrics needs ECG electrodes (or a simulator): without them it stays
+#     empty, so it is checked last and expected to fail on a bare bench.
+#
+# Requires dev schedule firmware (`CONFIG_APP_FIELD_TEST_SCHEDULE=n`: raw ECG/IMU
+# every 600 s, raw BioZ every 1200 s). 4 Monitor cycles, about 21 minutes.
+name: "HALO FS 07 - Sensor Data (raw IMU/ECG/BioZ, biometrics)"
 
 dut_log:
   port: "/dev/halo-uart"
@@ -19,7 +29,7 @@ groups:
     commands:
       - !FirebaseExpect
         name: "Mark Test Start Checkpoint"
-        mark_checkpoint: "e2e_start"
+        mark_checkpoint: "sensor_start"
 
       - !Ppk2
         name: "Power Cycle DUT At 3.7 V"
@@ -34,13 +44,19 @@ groups:
         timeout_s: 20
 
       - !DutLogExpect
+        name: "IMU Backend Initialised"
+        validation: 'matches({line}, r"BMI270 backend initialised")'
+        since: group
+        timeout_s: 20
+
+      - !DutLogExpect
         name: "LittleFS Mounted Before BLE Wipe"
         validation: 'matches({line}, r"LittleFS mounted at /lfs")'
         since: group
         timeout_s: 20
 
       - !BleCentral
-        name: "Wipe LittleFS Via BLE F2 Before First Cycle"
+        name: "Wipe LittleFS Via BLE F2"
         device: "HALO"
         service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
         scan_timeout_s: 15
@@ -57,10 +73,10 @@ groups:
         timeout_s: 15
 
   - !Group
-    name: "Run Four Full Monitor Cycles (~21 Minutes)"
+    name: "Run Four Monitor Cycles (~21 Minutes) For Raw Captures And Uploads"
     commands:
       - !Loop
-        name: "Monitor Cycle GNSS + LTE Batch Upload"
+        name: "Monitor Cycle With LTE Upload"
         iterations: 4
         commands:
           - !DutLogExpect
@@ -70,39 +86,20 @@ groups:
             timeout_s: 360
 
           - !DutLogExpect
-            name: "GNSS Acquisition Finished"
-            validation: 'matches({line}, r"GNSS acquisition stopped")'
+            name: "Batch Uploaded With Zero Skipped Lines"
+            validation: 'matches({line}, r"Batch uploaded: [1-9][0-9]* lines \(0 skipped\)")'
             since: command
-            timeout_s: 210
+            timeout_s: 390
 
           - !DutLogExpect
-            name: "LTE Connected For Upload"
-            validation: 'matches({line}, r"Connected to (?:the )?LTE network")'
+            name: "Monitor Cycle Completed"
+            validation: 'matches({line}, r"TRIGGER: Cycle complete, battery [34][0-9]{3} mV")'
             since: command
             timeout_s: 120
 
-          - !DutLogExpect
-            name: "Telemetry Batch Uploaded With Zero Skipped Lines"
-            validation: 'matches({line}, r"Batch uploaded: [1-9][0-9]* lines \(0 skipped\)")'
-            since: command
-            timeout_s: 180
-
-          - !DutLogExpect
-            name: "Monitor Cycle Completed With Healthy Battery"
-            validation: 'matches({line}, r"TRIGGER: Cycle complete, battery [34][0-9]{3} mV")'
-            since: command
-            timeout_s: 60
-
   - !Group
-    name: "Verify Idle Current And Drained LittleFS Queues"
+    name: "Raw Stores Drained In LittleFS"
     commands:
-      - !Ppk2
-        name: "Verify Idle Current Between Cycles"
-        action: measure
-        duration_s: 2.0
-        settle_s: 0.5
-        validation: "2.0 <= {mean_ma} <= 12.0"
-
       - !BleCentral
         name: "Request LittleFS Inventory Via BLE F1"
         device: "HALO"
@@ -125,58 +122,36 @@ groups:
           and matches({log}, r"raw\s+\S*bioz\s+files=0\s+bytes=0")
 
   - !Group
-    name: "Validate All Seven Firebase RTDB Nodes And Timestamps"
+    name: "Firebase: Raw Sensor Chunks, Then Biometrics"
     commands:
       - !FirebaseExpect
-        name: "Firmware Metadata Matches Booted Versions"
-        node: firmware
-        since: "e2e_start"
-        timeout_s: 30
-        validation: "{count} == 1 and {valid}"
-
-      - !FirebaseExpect
-        name: "Device Stats Completeness, Contiguous cycle_seq, Latest & Timestamps"
-        node: device_stats
-        since: "e2e_start"
-        timeout_s: 30
-        # >= 4: the firmware also runs a Monitor cycle (and uploads) right after boot.
-        validation: "{count} >= 4 and {valid} and {seq_contiguous} and {latest_valid} and {epoch_leaks} == 0"
-
-      - !FirebaseExpect
-        name: "Locations Completeness, Real GNSS Fix, Latest & Timestamps"
-        node: locations
-        since: "e2e_start"
-        timeout_s: 30
-        # >= 4: the firmware also runs a Monitor cycle (and uploads) right after boot.
-        validation: "{count} >= 4 and {valid} and {fix_count} >= 1 and {latest_valid} and {epoch_leaks} == 0"
-
-      - !FirebaseExpect
-        name: "Biometrics 51-Field Schema & Monotonic Timestamps"
-        node: biometrics
-        since: "e2e_start"
-        timeout_s: 30
-        validation: "{count} >= 3 and {valid} and {epoch_leaks} == 0"
-
-      - !FirebaseExpect
-        name: "Raw ECG ~500B Base64 Chunks & 5s Duration Timestamps"
-        node: raw_ecg
-        since: "e2e_start"
+        name: "Raw IMU ~500B Base64 Chunks & 5s Duration Timestamps"
+        node: raw_imu
+        since: "sensor_start"
         timeout_s: 30
         validation: "{count} >= 4 and {valid} and {epoch_leaks} == 0"
 
       - !FirebaseExpect
-        name: "Raw IMU ~500B Base64 Chunks & 5s Duration Timestamps"
-        node: raw_imu
-        since: "e2e_start"
+        name: "Raw ECG ~500B Base64 Chunks & 5s Duration Timestamps"
+        node: raw_ecg
+        since: "sensor_start"
         timeout_s: 30
         validation: "{count} >= 4 and {valid} and {epoch_leaks} == 0"
 
       - !FirebaseExpect
         name: "Raw BioZ 2x480B Base64 Chunks & 30s Duration Timestamps"
         node: raw_bioz
-        since: "e2e_start"
+        since: "sensor_start"
         timeout_s: 30
         validation: "{count} >= 2 and {valid} and {epoch_leaks} == 0"
+
+      # Needs ECG electrodes or a simulator; empty on a bare bench.
+      - !FirebaseExpect
+        name: "Biometrics 51-Field Schema & Monotonic Timestamps (Needs ECG Electrodes)"
+        node: biometrics
+        since: "sensor_start"
+        timeout_s: 30
+        validation: "{count} >= 3 and {valid} and {epoch_leaks} == 0"
 
   - !Group
     name: "Teardown"
