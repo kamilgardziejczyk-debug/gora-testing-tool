@@ -76,16 +76,19 @@ groups:
               value: "7777463100007da0"
               encoding: hex
 
-      # Right after the wipe, before the boot-time Monitor cycle has stored
-      # anything: every CSV slot and raw store is empty.
+      # Right after the wipe: every CSV slot and raw store is empty, except
+      # that the gnss slot may already hold the active file of the boot-time
+      # Monitor cycle. On PCB v2 the A-GNSS fix arrives about 14 s after the
+      # GNSS start, before this inventory; on PCB v1 it took over 100 s, so
+      # the slot was still empty here.
       - !DutLogExpect
-        name: "Inventory Reports Zero Files In Every Slot And Raw Store"
+        name: "Inventory Reports Empty Slots (gnss: At Most The Boot-Cycle Fix)"
         since: group
         timeout_s: 15
         validation: >-
           matches({line}, r"=== STORAGE PRINT END ===")
           and matches({log}, r"slot \d+ device_health\s+files=0 bytes=0")
-          and matches({log}, r"slot \d+ gnss\s+files=0 bytes=0")
+          and matches({log}, r"slot \d+ gnss\s+files=[01] bytes=\d+")
           and matches({log}, r"slot \d+ biometric_stats\s+files=0 bytes=0")
           and matches({log}, r"raw\s+\S*ecg\s+files=0\s+bytes=0")
           and matches({log}, r"raw\s+\S*imu\s+files=0\s+bytes=0")
