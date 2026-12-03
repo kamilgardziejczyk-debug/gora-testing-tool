@@ -1,13 +1,27 @@
 ---
-# HALO Regression 03: Mid-Upload Power Cut & Staged `*_upload.csv` Recovery.
+# HALO Regression 03: Mid-Upload Power Cut, Unsent Shard Kept Across The Reset (HALO-172).
 #
 #   python3 main.py -t scenarios/halo/halo_fs_03_mid_upload_power_cut.yml
 #
-# Verifies that cutting 3.7 V power immediately after a shard is staged as
-# `device_health/device_health_upload.csv` preserves the upload file across
-# boot (`wipe_below_threshold`), retries it on the next LTE session, and leaves
-# monotonic timestamps without `1970-01` epoch leaks in Firebase.
-name: "HALO FS 03 - Mid-Upload Power Cut & Staged Shard Recovery"
+# Positive path of HALO-172: a record stored before a reset and uploaded after
+# it keeps the time it was recorded at.
+#
+# Slot records are stored with Unix ms timestamps, in shards named after the
+# Unix time of their first record (`device_health/device_health_<unix_s>.csv`).
+# Power is cut right after cycle 2 starts uploading its shard. After the reboot
+# the same shard must still be on flash with a 13-digit (Unix ms) timestamp,
+# be uploaded by the next cycle and be deleted only then.
+#
+# In Firebase every device_stats record must agree with the boot it was
+# recorded in (`{boot_times_valid}`: `ts - uptime_s` is the same for every
+# record of one `reset_count`, and older boots end before newer ones start).
+# Firmware that converts uptime at upload time with the current boot's offset
+# fails this: its cycle 2 record lands several minutes after the reset.
+#
+# Requires HALO firmware with Unix-time slot records (Equihealth_App PR #112)
+# and the dev schedule (`CONFIG_APP_FIELD_TEST_SCHEDULE=n`, Monitor 300 s).
+# 2 power cycles, 3 LTE sessions, about 15 minutes.
+name: "HALO FS 03 - Mid-Upload Power Cut & Unsent Shard Recovery"
 
 dut_log:
   port: "/dev/halo-uart"
@@ -51,28 +65,39 @@ groups:
         timeout_s: 15
 
       - !DutLogExpect
-        name: "First Monitor Cycle Completes Cleanly"
-        validation: 'matches({line}, r"TRIGGER: Cycle complete, battery [34][0-9]{3} mV")'
+        name: "Cycle 1 Shard Uploaded And Deleted"
+        validation: >-
+          matches({line}, r"Uploaded file 'device_health/device_health_1\d{9}\.csv' removed after successful transfer")
         since: group
         timeout_s: 420
 
+      - !DutLogExpect
+        name: "First Monitor Cycle Completes Cleanly"
+        validation: 'matches({line}, r"TRIGGER: Cycle complete, battery [34][0-9]{3} mV")'
+        since: group
+        timeout_s: 120
+
+  # One group from the cut to the recovery upload, so `{log}` holds both boots
+  # and a backreference can prove that the shard sent after the reset is the
+  # one whose upload was cut.
   - !Group
-    name: "Cycle 2 Fault Injection - Cut Power Right As Shard Is Staged"
+    name: "Cycle 2 Power Cut Mid-Upload, Reboot, And Resend Of The Same Shard"
     commands:
       - !DutLogExpect
-        name: "Wait For Shard Staged As device_health_upload.csv"
-        validation: 'matches({line}, r"staged for upload as \S*device_health_upload\.csv")'
+        name: "Cycle 2 Starts Uploading A Unix-Named Shard"
+        validation: 'matches({line}, r"Uploading device_health/device_health_1\d{9}\.csv")'
         since: group
         timeout_s: 540
+
+      - !FirebaseExpect
+        name: "Mark Power Cut"
+        mark_checkpoint: "power_cut"
 
       - !Ppk2
         name: "Hard Power Cut Mid-Upload"
         action: power_off
         wait_after_s: 3
 
-  - !Group
-    name: "Reboot And Verify Staged Upload File Survived Boot Wipe"
-    commands:
       - !Ppk2
         name: "Restore 3.7 V Power"
         action: power_on
@@ -81,11 +106,11 @@ groups:
       - !DutLogExpect
         name: "LittleFS Re-Mounts Cleanly After Brownout"
         validation: 'matches({line}, r"LittleFS mounted at /lfs")'
-        since: group
+        since: command
         timeout_s: 20
 
       - !BleCentral
-        name: "Inspect Preserved Files Via BLE F1 Before Upload"
+        name: "Print LittleFS Inventory And Contents Via BLE F1 Before Upload"
         device: "HALO"
         service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
         scan_timeout_s: 15
@@ -95,35 +120,46 @@ groups:
               value: "7777463100007da0"
               encoding: hex
 
+      # The print lists each shard line as `<path>:<line no> <csv>`. The cycle 2
+      # record (cycle_seq 2) must be there with a Unix ms timestamp, and no shard
+      # may be named after uptime or use the old *_active/*_upload names.
       - !DutLogExpect
-        name: "device_health Slot Holds Non-Empty Staged Data"
+        name: "Cut Shard Survived The Boot Wipe With A Unix-Time Cycle 2 Record"
         since: group
         timeout_s: 15
         validation: >-
           matches({line}, r"=== STORAGE PRINT END ===")
-          and matches({log}, r"slot 0\s+\S*device_health\s+files=[1-9][0-9]*\s+bytes=[1-9][0-9]*")
+          and matches({log}, r"slot \d+\s+device_health\s+files=[1-9][0-9]*\s+bytes=[1-9][0-9]*")
+          and matches({log}, r"device_health/device_health_1\d{9}\.csv:\d+ 1\d{12},2,")
+          and not matches({log}, r"(device_health|gnss|biometric_stats)/\w+_(\d{1,9}|active|upload)\.csv")
 
       - !DutLogExpect
-        name: "Staged Upload File Is Retried And Removed After Transfer"
-        validation: 'matches({line}, r"already staged from previous attempt, retrying|removed after successful transfer")'
+        name: "The Same Shard Is Uploaded And Deleted After The Reset"
         since: group
         timeout_s: 420
+        validation: >-
+          matches({line}, r"removed after successful transfer")
+          and matches({log}, r"(?s)Uploading (device_health/device_health_1\d{9}\.csv).*LittleFS mounted at /lfs.*Uploaded file '\1' removed after successful transfer")
 
       - !DutLogExpect
         name: "Recovery Cycle Completes"
         validation: 'matches({line}, r"TRIGGER: Cycle complete, battery [34][0-9]{3} mV")'
-        since: group
+        since: command
         timeout_s: 180
 
   - !Group
     name: "Verify Recovered Telemetry & Timestamp Integrity In Firebase"
     commands:
+      # cycle_seq restarts at 1 every boot, so the only cycle_seq 2 record is
+      # the one cut before the reset. Firebase keys are whole seconds.
       - !FirebaseExpect
-        name: "All Cycles Present With Monotonic Timestamps And Zero 1970-01 Leaks"
+        name: "Pre-Reset Record Keeps Its Own Time And Every Boot Is Consistent"
         node: device_stats
         since: "cut_test_start"
         timeout_s: 45
-        validation: "{count} >= 2 and {valid} and {latest_valid} and {epoch_leaks} == 0"
+        validation: >-
+          {count} >= 3 and {valid} and {boot_times_valid} and {latest_valid} and {epoch_leaks} == 0
+          and any(r['cycle_seq'] == 2 and r['ts_ms'] <= {checkpoints}['power_cut'] for r in {records})
 
   - !Group
     name: "Teardown"

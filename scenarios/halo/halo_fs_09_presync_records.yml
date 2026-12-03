@@ -1,0 +1,207 @@
+---
+# HALO Regression 09: Records Produced Before The Clock Is Synced (HALO-172).
+#
+#   python3 main.py -t scenarios/halo/halo_fs_09_presync_records.yml
+#
+# Slot records are stored with Unix time, so a record produced before any time
+# source (no GNSS fix, no LTE yet) cannot be written. It is held in RAM:
+#
+#   Negative path (boot 1): the GNSS record of a cycle without a fix is held
+#   (`Time not synced, holding record (1 pending)`) and power is cut before
+#   LTE syncs the clock. The record is lost, by design (the trade-off accepted
+#   in HALO-172): after the reboot nothing from boot 1 is on flash, and in
+#   particular no shard named after uptime.
+#
+#   Positive path (boot 2): the same happens, but the cycle goes on. LTE syncs
+#   the clock, the held record is written then, with the Unix time of the
+#   moment it was produced (not of the sync), and it is uploaded.
+#
+# Requires a test build of HALO firmware with Unix-time slot records
+# (Equihealth_App PR #112) in which a GNSS fix is impossible and LTE only
+# starts after GNSS:
+#
+#   west build ... -- -DCONFIG_APP_FIELD_TEST_SCHEDULE=n \
+#       -DCONFIG_APP_GNSS_AGNSS=n \
+#       -DCONFIG_APP_GNSS_DELETE_ON_STARTUP=y \
+#       -DCONFIG_APP_GNSS_ACQUISITION_TIMEOUT_S=5
+#
+# (unassisted cold start, cache deleted, 5 s budget: no fix; without A-GNSS
+# the modem is offline during GNSS, so LTE attaches from scratch afterwards,
+# which leaves seconds between the held record and the clock sync).
+# The network must answer AT+CCLK? (the HTTP Date fallback comes after the
+# upload has started, so the held record would only be written next cycle).
+# 2 power cycles, 1 LTE session, about 4 minutes.
+name: "HALO FS 09 - Pre-Sync Records: Lost On Reset, Written With Own Time After Sync"
+
+dut_log:
+  port: "/dev/halo-uart"
+  baud: 115200
+
+groups:
+  - !Group
+    name: "Boot 1 - Clean Wipe, Record Held Before Any Time Source, Power Cut"
+    commands:
+      - !FirebaseExpect
+        name: "Mark Test Start"
+        mark_checkpoint: "presync_start"
+
+      - !Ppk2
+        name: "Power Cycle DUT At 3.7 V"
+        action: power_cycle
+        voltage_mv: 3700
+        off_s: 2.0
+
+      - !DutLogExpect
+        name: "LittleFS Mounted"
+        validation: 'matches({line}, r"LittleFS mounted at /lfs")'
+        since: group
+        timeout_s: 20
+
+      - !BleCentral
+        name: "Wipe All Storage Slots Via BLE F2"
+        device: "HALO"
+        service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        scan_timeout_s: 15
+        actions:
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "77774632000092c4"
+              encoding: hex
+
+      - !DutLogExpect
+        name: "Storage Wipe Completed"
+        validation: 'matches({line}, r"=== STORAGE WIPE END ===")'
+        since: group
+        timeout_s: 15
+
+      # Negative path. Same group as the power cycle, so `since: group` covers
+      # exactly boot 1 (GNSS may finish before the wipe check returns).
+      - !DutLogExpect
+        name: "GNSS Times Out Without A Fix"
+        validation: 'matches({line}, r"TRIGGER: GNSS timeout \(no fix\)")'
+        since: group
+        timeout_s: 120
+
+      # Checked on the line itself, so the cut follows it within a second,
+      # while LTE is still attaching.
+      - !DutLogExpect
+        name: "GNSS Record Held In RAM, Clock Not Synced"
+        since: group
+        timeout_s: 15
+        validation: >-
+          matches({line}, r"Time not synced, holding record \(1 pending\)")
+          and not matches({log}, r"Clock synced from")
+
+      - !Ppk2
+        name: "Cut Power Before LTE Syncs The Clock"
+        action: power_cycle
+        voltage_mv: 3700
+        off_s: 2.0
+
+  # Boot 2 is one group, so `since: group` covers exactly this boot: first the
+  # negative result (nothing from boot 1 on flash), then the positive path.
+  - !Group
+    name: "Boot 2 - Nothing From Boot 1 On Flash, Then Held Record Written After Sync"
+    commands:
+      - !DutLogExpect
+        name: "DUT Reboots"
+        validation: 'matches({line}, r"LittleFS mounted at /lfs")'
+        since: group
+        timeout_s: 20
+
+      - !BleCentral
+        name: "Print LittleFS Inventory Via BLE F1"
+        device: "HALO"
+        service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        scan_timeout_s: 15
+        actions:
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "7777463100007da0"
+              encoding: hex
+
+      - !DutLogExpect
+        name: "No Slot Files: The Held Record Was Dropped, No Uptime-Named Shard"
+        since: group
+        timeout_s: 15
+        validation: >-
+          matches({line}, r"=== STORAGE PRINT END ===")
+          and matches({log}, r"slot \d+\s+device_health\s+files=0 bytes=0")
+          and matches({log}, r"slot \d+\s+gnss\s+files=0 bytes=0")
+          and matches({log}, r"slot \d+\s+biometric_stats\s+files=0 bytes=0")
+
+      - !DutLogExpect
+        name: "GNSS Times Out Without A Fix Again"
+        validation: 'matches({line}, r"TRIGGER: GNSS timeout \(no fix\)")'
+        since: group
+        timeout_s: 120
+
+      - !DutLogExpect
+        name: "GNSS Record Held In RAM"
+        validation: 'matches({line}, r"Time not synced, holding record \(1 pending\)")'
+        since: group
+        timeout_s: 15
+
+      - !FirebaseExpect
+        name: "Mark Record Held"
+        mark_checkpoint: "held_at"
+
+      - !DutLogExpect
+        name: "LTE Syncs The Clock"
+        validation: 'matches({line}, r"Clock synced from network: unix 1\d{9}")'
+        since: group
+        timeout_s: 240
+
+      - !FirebaseExpect
+        name: "Mark Clock Synced"
+        mark_checkpoint: "synced_at"
+
+      - !DutLogExpect
+        name: "Held Record Written To A Unix-Named GNSS Shard"
+        validation: 'matches({line}, r"Creating file: gnss/gnss_1\d{9}\.csv")'
+        since: group
+        timeout_s: 60
+
+      - !DutLogExpect
+        name: "GNSS Shard Uploaded And Deleted"
+        validation: >-
+          matches({line}, r"Uploaded file 'gnss/gnss_1\d{9}\.csv' removed after successful transfer")
+        since: group
+        timeout_s: 240
+
+      - !DutLogExpect
+        name: "Cycle Completes"
+        validation: 'matches({line}, r"TRIGGER: Cycle complete, battery [34][0-9]{3} mV")'
+        since: group
+        timeout_s: 120
+
+  - !Group
+    name: "Validate The Held Record In Firebase"
+    commands:
+      # The record was produced when it was held, which is when the host saw the
+      # holding line (UART latency well under 1 s; Firebase keys are whole
+      # seconds). Stamped at sync time instead, it would be off by the LTE
+      # attach time.
+      - !FirebaseExpect
+        name: "No-Fix locations Record Carries The Time It Was Produced"
+        node: locations
+        since: "held_at"
+        timeout_s: 45
+        validation: >-
+          {count} >= 1 and {valid} and {epoch_leaks} == 0
+          and any(r['fix'] == 0 and abs(r['ts_ms'] - {checkpoints}['held_at']) <= 3000
+                  and r['ts_ms'] < {checkpoints}['synced_at'] for r in {records})
+
+      - !FirebaseExpect
+        name: "Boot 2 device_stats Uploaded With Consistent Boot Times"
+        node: device_stats
+        since: "presync_start"
+        timeout_s: 45
+        validation: "{count} >= 1 and {valid} and {boot_times_valid} and {latest_valid} and {epoch_leaks} == 0"
+
+  - !Group
+    name: "Teardown"
+    commands:
+      - !Ppk2
+        name: "Power Off DUT"
+        action: power_off
