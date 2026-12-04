@@ -13,8 +13,9 @@
 #   BMM350 ready: x=<mG> y=<mG> z=<mG> mG
 #
 # An all-zero sample means the driver came up but read nothing, so it fails.
-# The driver also switches i2c21 to the RTIO I2C driver, so the scenario checks
-# that the other devices on that bus (nPM1300, HDC1080) still come up.
+# The scenario also checks the other devices on i2c21. The nPM1300 fuel gauge
+# must read a real battery voltage: with I2C RTIO enabled (the upstream bmm350
+# driver selects it) the nPM1300 burst writes are split and it reads 0 V.
 #
 # Note: HALO firmware runs a Monitor cycle ~25 s after boot; the scenario
 # powers the DUT off before that LTE upload.
@@ -37,6 +38,12 @@ groups:
       - !DutLogExpect
         name: "nPM1300 Ready"
         validation: 'matches({line}, r"nPM1300 ready")'
+        since: group
+        timeout_s: 15
+
+      - !DutLogExpect
+        name: "nPM1300 Fuel Gauge Reads The Battery"
+        validation: 'matches({line}, r"Fuel gauge: [34]\.[0-9]{3} V")'
         since: group
         timeout_s: 15
 
