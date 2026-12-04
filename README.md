@@ -728,7 +728,7 @@ scoped `since: group`. Not yet run on the bench.
 Scenarios live in one folder per product, and `-t` takes the path to the file:
 
 *   `scenarios/propadz/`: Propadz scenarios (tracker, HRV, longevity, card, power).
-*   `scenarios/halo/`: Equihealth HALO (nRF52840 + nRF9151) regression scenarios, powered by a PPK2 and checked against Firebase. What needs body sensors is kept apart from what does not, so a bench without ECG electrodes still gets a clean verdict on the rest: boot and storage (`halo_fs_01_boot_storage.yml`) vs sensor init and BLE sensor streams (`halo_fs_08_ble_sensor_streams.yml`), and the CSV telemetry upload (`halo_fs_02_csv_telemetry.yml`: device_stats, locations, firmware) vs the sensor data upload (`halo_fs_07_sensor_data.yml`: raw IMU/ECG/BioZ, biometrics).
+*   `scenarios/halo/`: Equihealth HALO (nRF52840 + nRF9151) regression scenarios, powered by a PPK2 and checked against Firebase. What needs body sensors is kept apart from what does not, so a bench without ECG electrodes still gets a clean verdict on the rest: boot and storage (`halo_fs_01_boot_storage.yml`) vs sensor init and BLE sensor streams (`halo_fs_08_ble_sensor_streams.yml`), and the CSV telemetry upload (`halo_fs_02_csv_telemetry.yml`: device_stats, locations, firmware) vs the sensor data upload (`halo_fs_07_sensor_data.yml`: raw IMU/ECG/BioZ, biometrics). `halo_v2_bmm350_init.yml` is for PCB v2 (nRF54LM20A) only: it checks that the BMM350 magnetometer comes up at boot with a non-zero sample, and that the nPM1300 and HDC1080 on the same I2C bus still do.
 
 ```bash
 python3 main.py -t scenarios/halo/halo_fs_01_boot_storage.yml
