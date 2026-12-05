@@ -1,0 +1,112 @@
+---
+# HALO Regression 01: Boot, LittleFS Mount, BLE Storage Wipe (F2) And Inventory (F1).
+#
+#   python3 main.py -t scenarios/halo/halo_fs_01_boot_storage.yml
+#
+# Covers only boot and storage, which need no body sensors. Sensor init and the
+# BLE sensor streams are halo_fs_08_ble_sensor_streams.yml.
+#
+# Note: HALO firmware runs a Monitor cycle ~25 s after boot, so one small LTE
+# upload happens during this scenario.
+#
+# Bench setup:
+#   - DUT console on /dev/halo-uart (115200)
+#   - Nordic PPK2 in source mode at 3700 mV (/dev/ppk2 or USB auto-detect)
+name: "HALO FS 01 - Boot, LittleFS Mount, BLE Wipe & Inventory"
+
+dut_log:
+  port: "/dev/halo-uart"
+  baud: 115200
+
+groups:
+  - !Group
+    name: "Power Cycle And Boot"
+    commands:
+      - !Ppk2
+        name: "Power Cycle DUT At 3.7 V"
+        action: power_cycle
+        voltage_mv: 3700
+        off_s: 2.0
+
+      - !DutLogExpect
+        name: "Application Banner Printed"
+        validation: 'matches({line}, r"Equihealth App\s+\S+")'
+        since: group
+        timeout_s: 15
+
+      - !DutLogExpect
+        name: "LittleFS Mounted Cleanly"
+        validation: 'matches({line}, r"LittleFS mounted at /lfs")'
+        since: group
+        timeout_s: 20
+
+  - !Group
+    name: "LittleFS Wipe Over BLE NUS (F2)"
+    commands:
+      - !BleCentral
+        name: "Send F2 Storage Wipe Command"
+        device: "HALO"
+        service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        scan_timeout_s: 15
+        wait_after_s: 2
+        actions:
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "77774632000092c4"
+              encoding: hex
+
+      - !DutLogExpect
+        name: "LittleFS Wipe Completed"
+        validation: 'matches({line}, r"=== STORAGE WIPE END ===")'
+        since: group
+        timeout_s: 15
+
+  - !Group
+    name: "Empty LittleFS Inventory Over BLE NUS (F1)"
+    commands:
+      - !BleCentral
+        name: "Send F1 Storage Print Command"
+        device: "HALO"
+        service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        scan_timeout_s: 15
+        wait_after_s: 2
+        actions:
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "7777463100007da0"
+              encoding: hex
+
+      # Right after the wipe: every CSV slot and raw store is empty, except
+      # that the gnss slot may already hold the active file of the boot-time
+      # Monitor cycle. On PCB v2 the A-GNSS fix arrives about 14 s after the
+      # GNSS start, before this inventory; on PCB v1 it took over 100 s, so
+      # the slot was still empty here.
+      - !DutLogExpect
+        name: "Inventory Reports Empty Slots (gnss: At Most The Boot-Cycle Fix)"
+        since: group
+        timeout_s: 15
+        validation: >-
+          matches({line}, r"=== STORAGE PRINT END ===")
+          and matches({log}, r"slot \d+ device_health\s+files=0 bytes=0")
+          and matches({log}, r"slot \d+ gnss\s+files=[01] bytes=\d+")
+          and matches({log}, r"slot \d+ biometric_stats\s+files=0 bytes=0")
+          and matches({log}, r"raw\s+\S*ecg\s+files=0\s+bytes=0")
+          and matches({log}, r"raw\s+\S*imu\s+files=0\s+bytes=0")
+          and matches({log}, r"raw\s+\S*bioz\s+files=0\s+bytes=0")
+
+  - !Group
+    name: "Device Identity"
+    commands:
+      # Last on purpose: HALO 0.6.5 and 0.7.0 print this line before the id is
+      # derived (empty id), which must not hide the storage results above.
+      - !DutLogExpect
+        name: "Device Cloud Identity Logged At Boot"
+        validation: 'matches({log}, r"Cloud unique device id:\s*halo_[0-9a-f]{16}")'
+        timeout_s: 5
+
+  - !Group
+    name: "Teardown"
+    commands:
+      - !Ppk2
+        name: "Power Off DUT"
+        action: power_off

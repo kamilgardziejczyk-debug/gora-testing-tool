@@ -1,0 +1,56 @@
+From ab6ceda8638d669d23fd756878089b8dc59dba50 Mon Sep 17 00:00:00 2001
+From: Kamil Gardziejczyk <kamil.gardziejczyk@gmail.com>
+Date: Thu, 3 Dec 2026 12:50:27 +0100
+Subject: [PATCH] TEST ONLY: APP_TEST_SKIP_LTE_CYCLES fails the first N cloud
+ connections
+
+---
+ Kconfig                         |  7 +++++++
+ src/modules/cloud_at/cloud_at.c | 13 +++++++++++++
+ 2 files changed, 20 insertions(+)
+
+diff --git a/Kconfig b/Kconfig
+index f640b96..43494ce 100644
+--- a/Kconfig
++++ b/Kconfig
+@@ -18,6 +18,13 @@ rsource "src/modules/bioimp/Kconfig"
+ rsource "src/modules/environmental/Kconfig"
+ rsource "src/modules/gnss/Kconfig"
+ rsource "src/modules/storage/Kconfig"
++
++config APP_TEST_SKIP_LTE_CYCLES
++	int "TEST ONLY: fail the first N cloud connections of each boot"
++	default 0
++	help
++	  Test builds only (HALO-172 pre-sync buffer test). The first N cloud
++	  connections after boot fail without using the radio.
+ rsource "src/modules/battery/Kconfig"
+ rsource "src/modules/button/Kconfig"
+ rsource "src/modules/pmic/Kconfig"
+diff --git a/src/modules/cloud_at/cloud_at.c b/src/modules/cloud_at/cloud_at.c
+index 1ed2738..6e177f9 100644
+--- a/src/modules/cloud_at/cloud_at.c
++++ b/src/modules/cloud_at/cloud_at.c
+@@ -566,6 +566,19 @@ static void connect_work_fn(struct k_work *work)
+ 		goto exit;
+ 	}
+ 
++#if CONFIG_APP_TEST_SKIP_LTE_CYCLES > 0
++	/* TEST ONLY: fail the first N connections of this boot without touching
++	 * the radio, so no time source exists until then. */
++	static int test_lte_skipped;
++	if (test_lte_skipped < CONFIG_APP_TEST_SKIP_LTE_CYCLES) {
++		test_lte_skipped++;
++		LOG_WRN("TEST: LTE connection %d/%d skipped", test_lte_skipped,
++			CONFIG_APP_TEST_SKIP_LTE_CYCLES);
++		err = -ENETUNREACH;
++		goto exit;
++	}
++#endif
++
+ 	err = connect_lte();
+ 	if (!err) {
+ 		LOG_INF("Connected to LTE network. ");
+-- 
+2.53.0
+

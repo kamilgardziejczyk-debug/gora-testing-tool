@@ -1,14 +1,25 @@
 ---
-# HALO Regression 05: Multi-Cycle Offline Backlog Accumulation & Batch Rotation.
+# HALO Regression 05: Offline Backlog Over Two Boots, Clock Set From GNSS Only (HALO-172).
 #
 #   python3 main.py -t scenarios/halo/halo_fs_05_offline_backlog_rotation.yml
 #
-# Interrupts 2 consecutive cycles immediately after GNSS stops (after `gnss`
-# appends to `gnss/gnss_active.csv`, before LTE upload rotates it), verifies via
-# BLE F1 that `gnss_active.csv` persisted across reboots, then lets Cycle 3
-# connect to LTE, rotate the 3-row active file into one shard, upload all 3 lines
-# in one HTTP batch (`Batch uploaded: 3 lines (0 skipped)`), and checks Firebase.
-name: "HALO FS 05 - Offline Backlog Accumulation & Multi-Row Rotation"
+# Positive path of HALO-172 without LTE: power is cut twice right after GNSS
+# stops, before the cycle's LTE upload, so the only time source in those boots
+# is the GNSS fix. The fix must set the uptime-to-Unix offset
+# (`Clock synced from GNSS`) and the GNSS record must be stored with Unix time.
+# Cycle 3 then uploads the backlog of both offline boots plus its own record,
+# and each record must carry the time of the boot it was recorded in:
+# one before the first power cut, one between the cuts, one after.
+#
+# Firmware that stamps records with uptime and converts them at upload time
+# puts all three after the second cut (and can give two of them the same key).
+#
+# Requires HALO firmware with Unix-time slot records (Equihealth_App PR #112).
+# Requires a GNSS fix in each of the first two boots: Variant A bench, antenna
+# with sky/window view (as halo_fs_06_gnss_verification.yml). Without a fix
+# the record is held in RAM and lost at the cut, by design; that path is
+# halo_fs_09_presync_records.yml.
+name: "HALO FS 05 - Offline Backlog Over Two Boots With GNSS-Only Time"
 
 dut_log:
   port: "/dev/halo-uart"
@@ -16,7 +27,7 @@ dut_log:
 
 groups:
   - !Group
-    name: "Initial Boot And Clean Wipe"
+    name: "Offline Boot 1 - Clean Wipe, GNSS Sets The Clock, Record Stored, Cut Before LTE"
     commands:
       - !FirebaseExpect
         name: "Mark Offline Backlog Test Start"
@@ -51,37 +62,81 @@ groups:
         since: group
         timeout_s: 15
 
+      # Offline boot 1 is this same boot, so `since: group` covers it from the
+      # power cycle. The two offline boots are written out rather than as a
+      # !Loop because each cut needs its own checkpoint name.
+      - !DutLogExpect
+        name: "Clock Synced From The GNSS Fix"
+        validation: 'matches({line}, r"Clock synced from GNSS: unix 1\d{9}")'
+        since: group
+        timeout_s: 240
+
+      - !DutLogExpect
+        name: "GNSS Record Starts A Unix-Named Shard"
+        validation: 'matches({line}, r"Creating file: gnss/gnss_1\d{9}\.csv")'
+        since: group
+        timeout_s: 200
+
+      - !DutLogExpect
+        name: "GNSS Acquisition Stopped"
+        validation: 'matches({line}, r"GNSS acquisition stopped")'
+        since: group
+        timeout_s: 30
+        wait_after_s: 1
+
+      - !FirebaseExpect
+        name: "Mark Offline Cut 1"
+        mark_checkpoint: "offline_cut_1"
+
+      - !Ppk2
+        name: "Cut Power Before The LTE Upload"
+        action: power_cycle
+        voltage_mv: 3700
+        off_s: 2.0
+
+      - !DutLogExpect
+        name: "DUT Reboots"
+        validation: 'matches({line}, r"LittleFS mounted at /lfs")'
+        since: command
+        timeout_s: 20
+
   - !Group
-    name: "Accumulate Two Pre-Upload GNSS Cycles In gnss_active.csv"
+    name: "Offline Boot 2 - GNSS Sets The Clock, Record Appended, Cut Before LTE"
     commands:
-      - !Loop
-        name: "Capture GNSS Locally, Cut Power Before LTE Upload"
-        iterations: 2
-        commands:
-          - !DutLogExpect
-            name: "GNSS Finishes And Saves gnss_active.csv Record"
-            validation: 'matches({line}, r"GNSS acquisition stopped")'
-            since: command
-            timeout_s: 240
-            wait_after_s: 1
+      - !DutLogExpect
+        name: "Clock Synced From The GNSS Fix"
+        validation: 'matches({line}, r"Clock synced from GNSS: unix 1\d{9}")'
+        since: group
+        timeout_s: 240
 
-          - !Ppk2
-            name: "Cut Power Before LTE Upload Rotates gnss_active.csv"
-            action: power_cycle
-            voltage_mv: 3700
-            off_s: 2.0
+      - !DutLogExpect
+        name: "GNSS Acquisition Stopped"
+        validation: 'matches({line}, r"GNSS acquisition stopped")'
+        since: group
+        timeout_s: 200
+        wait_after_s: 1
 
-          - !DutLogExpect
-            name: "DUT Reboots And Preserves gnss_active.csv"
-            validation: 'matches({line}, r"LittleFS mounted at /lfs")'
-            since: command
-            timeout_s: 20
+      - !FirebaseExpect
+        name: "Mark Offline Cut 2"
+        mark_checkpoint: "offline_cut_2"
+
+      - !Ppk2
+        name: "Cut Power Before The LTE Upload"
+        action: power_cycle
+        voltage_mv: 3700
+        off_s: 2.0
+
+      - !DutLogExpect
+        name: "DUT Reboots"
+        validation: 'matches({line}, r"LittleFS mounted at /lfs")'
+        since: command
+        timeout_s: 20
 
   - !Group
-    name: "Inspect Accumulated Active File And Flush Over LTE"
+    name: "Inspect The Backlog And Flush It Over LTE"
     commands:
       - !BleCentral
-        name: "Print LittleFS Inventory Before Third Cycle Upload"
+        name: "Print LittleFS Inventory And Contents Before The Third Cycle"
         device: "HALO"
         service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
         scan_timeout_s: 15
@@ -91,25 +146,35 @@ groups:
               value: "7777463100007da0"
               encoding: hex
 
+      # Two fix records (fix=1) with Unix ms timestamps, one per offline boot.
       - !DutLogExpect
-        name: "gnss Slot Holds Accumulated Multi-Boot Active Data"
+        name: "Both Offline Boots Left A Unix-Time GNSS Record On Flash"
         since: group
         timeout_s: 15
         validation: >-
           matches({line}, r"=== STORAGE PRINT END ===")
-          and matches({log}, r"slot 1\s+\S*gnss\s+files=[1-9][0-9]*\s+bytes=[1-9][0-9]*")
+          and matches({log}, r"slot \d+\s+gnss\s+files=[1-9][0-9]*\s+bytes=[1-9][0-9]*")
+          and matches({log}, r"(?s)(gnss/gnss_1\d{9}\.csv:\d+ 1\d{12},1,.*){2}")
+          and not matches({log}, r"(device_health|gnss|biometric_stats)/\w+_(\d{1,9}|active|upload)\.csv")
 
       - !DutLogExpect
-        name: "Active GNSS Shard Rotated With Wall-Clock Timestamp"
-        validation: 'matches({line}, r"Rotating gnss/gnss_active\.csv ->")'
+        name: "GNSS Backlog Shard Uploaded"
+        validation: 'matches({line}, r"Uploading gnss/gnss_1\d{9}\.csv")'
         since: group
-        timeout_s: 260
+        timeout_s: 300
 
       - !DutLogExpect
         name: "Three-Line GNSS Batch Uploaded Without Skipped Rows"
-        validation: 'matches({line}, r"Batch uploaded: [3-9][0-9]* lines \(0 skipped\)|Batch uploaded: [1-9][0-9]+ lines \(0 skipped\)")'
+        validation: 'matches({line}, r"Batch uploaded: ([3-9]|[1-9][0-9]+) lines \(0 skipped\)")'
         since: group
         timeout_s: 180
+
+      - !DutLogExpect
+        name: "GNSS Shard Deleted After Transfer"
+        validation: >-
+          matches({line}, r"Uploaded file 'gnss/gnss_1\d{9}\.csv' removed after successful transfer")
+        since: group
+        timeout_s: 120
 
       - !DutLogExpect
         name: "Third Cycle Completes"
@@ -118,21 +183,25 @@ groups:
         timeout_s: 60
 
   - !Group
-    name: "Validate Flushed Backlog & Timestamp Consistency In Firebase"
+    name: "Validate Each Backlog Record Kept The Time Of Its Own Boot"
     commands:
       - !FirebaseExpect
-        name: "Flushed locations Rows Present With Monotonic Timestamps & Zero Epoch Leaks"
+        name: "One locations Record Per Boot, Each Before Its Power Cut"
         node: locations
         since: "backlog_start"
         timeout_s: 45
-        validation: "{count} >= 2 and {valid} and {latest_valid} and {epoch_leaks} == 0"
+        validation: >-
+          {count} >= 3 and {fix_count} >= 2 and {valid} and {latest_valid} and {epoch_leaks} == 0
+          and len([r for r in {records} if r['ts_ms'] <= {checkpoints}['offline_cut_1']]) >= 1
+          and len([r for r in {records} if {checkpoints}['offline_cut_1'] < r['ts_ms'] <= {checkpoints}['offline_cut_2']]) >= 1
+          and len([r for r in {records} if r['ts_ms'] > {checkpoints}['offline_cut_2']]) >= 1
 
       - !FirebaseExpect
-        name: "Cycle 3 device_stats Present With Valid Timestamps"
+        name: "Cycle 3 device_stats Present With Consistent Boot Times"
         node: device_stats
         since: "backlog_start"
         timeout_s: 45
-        validation: "{count} >= 1 and {valid} and {latest_valid} and {epoch_leaks} == 0"
+        validation: "{count} >= 1 and {valid} and {boot_times_valid} and {latest_valid} and {epoch_leaks} == 0"
 
   - !Group
     name: "Teardown"

@@ -20,6 +20,23 @@ NODE_NAMES = (
     "raw_bioz",
 )
 
+# Names of the `device_stats` data array, by index. Indices 2-39 are the
+# firmware's device_health CSV columns 1-38 (cloud_at.c, device_health_csv_to_telemetry).
+# agnss_stage/upload_stage: furthest enum lte_stage reached (6 = PDN up).
+# Modem values are raw AT indices: rsrp 0-97 (dBm = rsrp - 140), 256 = not
+# read; snr 128 = not read; reg_status is the +CEREG stat (1 home, 5 roaming);
+# cell_id/band 0 = unknown.
+DEVICE_STATS_FIELDS: tuple[str, ...] = (
+    "schema", "window_s", "cycle_seq", "uptime_s", "reset_count", "reset_reason",
+    "agnss_stage", "agnss_err", "upload_stage", "upload_err", "upload_reg_ms",
+    "rsrp", "snr", "reg_status", "cell_id", "band", "prev_rf_on_s", "prev_http_reqs",
+    "prev_http_fails", "modem_power_cycles", "battery_mv", "gnss_attempts", "gnss_fix",
+    "gnss_ttff_s", "gnss_agnss", "cereg_seen", "recovery_tried", "recovery_err",
+    "cops_mode", "scan_ops", "modem_latch_recoveries", "imu_fifo_overruns",
+    "chg_state", "chg_connects", "chg_on_s", "plmn", "emm_cause", "esm_cause",
+    "sim_state", "modem_event",
+)
+
 RAW_SPECS: dict[str, tuple[int, int, int, int]] = {
     "raw_ecg": (440, 560, 3500, 6500),
     "raw_imu": (440, 560, 3500, 6500),
@@ -40,12 +57,14 @@ class NodeValidationReport:
     seq_contiguous: bool
     epoch_leaks: int
     fix_count: int
+    boot_times_valid: bool = True
     cycle_seqs: list[int] = field(default_factory=list)
     timestamps_ms: list[int] = field(default_factory=list)
     min_gap_s: float = 0.0
     max_gap_s: float = 0.0
     max_skew_s: float = 0.0
     errors: list[str] = field(default_factory=list)
+    records: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def valid(self) -> bool:
@@ -163,6 +182,55 @@ def _validate_latest_snapshot(
         if latest.get("schema_version") != 1 or latest.get("source") != "gnss":
             errors.append("latest location missing schema_version=1 or source='gnss'")
     return (len(errors) == 0, errors)
+
+
+# How far apart two `device_stats` records of one boot may put that boot's start.
+# Firebase keys are whole seconds and uptime_s is truncated, so 1-2 s is normal;
+# a CCLK resync can move the clock by a few more. A record converted with the
+# wrong boot's offset is off by at least one boot (minutes on the bench).
+BOOT_START_TOLERANCE_S = 10.0
+
+
+def _boot_starts(rows: list[dict[str, Any]]) -> dict[int, list[tuple[float, float]]]:
+    """Group `(boot_start_s, ts_s)` per `reset_count`, from rows with numeric fields."""
+    boots: dict[int, list[tuple[float, float]]] = {}
+    for row in rows:
+        rc, up = row.get("reset_count"), row.get("uptime_s")
+        if not isinstance(rc, int) or isinstance(rc, bool) or not _is_num(up):
+            continue
+        ts_s = row["ts_ms"] / 1000.0
+        boots.setdefault(rc, []).append((ts_s - float(up), ts_s))
+    return boots
+
+
+def check_boot_times(rows: list[dict[str, Any]]) -> list[str]:
+    """Check that `device_stats` timestamps agree with the boot they were recorded in.
+
+    Each record carries `reset_count` (which boot) and `uptime_s` (when in that
+    boot), so `ts - uptime_s` is the Unix time that boot started. It must be the
+    same for every record of a boot, and a boot's records must all predate the
+    start of the next boot. A record stored before a reset and converted to Unix
+    time after it with the new boot's offset (HALO-172) breaks both rules."""
+    boots = _boot_starts(rows)
+    errors: list[str] = []
+    for rc in sorted(boots):
+        starts = [start for start, _ in boots[rc]]
+        spread = max(starts) - min(starts)
+        if spread > BOOT_START_TOLERANCE_S:
+            errors.append(
+                f"reset_count={rc}: records disagree on the boot start by {spread:.0f} s "
+                f"(a record converted with another boot's time offset)"
+            )
+    ordered = sorted(boots)
+    for prev, nxt in zip(ordered, ordered[1:]):
+        last_ts = max(ts for _, ts in boots[prev])
+        next_start = min(start for start, _ in boots[nxt])
+        if last_ts > next_start + BOOT_START_TOLERANCE_S:
+            errors.append(
+                f"reset_count={prev}: record at {last_ts:.0f} is {last_ts - next_start:.0f} s "
+                f"after boot reset_count={nxt} started at {next_start:.0f}"
+            )
+    return errors
 
 
 def _check_device_stats_records(
@@ -310,6 +378,28 @@ def _dispatch_payload_checks(
     return (pay_ok, True, [], 0, pay_errs, raw_ts_errs)
 
 
+def named_records(node: str, records: list[TimelineRecord]) -> list[dict[str, Any]]:
+    """Return `device_stats`/`locations` records as dicts with named fields.
+
+    Every dict carries `ts_ms`. Other nodes return an empty list: their payloads
+    are raw sensor chunks with nothing to assert on field by field."""
+    named: list[dict[str, Any]] = []
+    for rec in records:
+        payload = rec.payload if isinstance(rec.payload, dict) else {}
+        if node == "device_stats":
+            data = payload.get("data")
+            if not isinstance(data, list):
+                continue
+            row: dict[str, Any] = dict(zip(DEVICE_STATS_FIELDS, data))
+        elif node == "locations":
+            row = dict(payload)
+        else:
+            continue
+        row["ts_ms"] = rec.ts_ms
+        named.append(row)
+    return named
+
+
 def validate_node(
     client: FirebaseRtdbClient,
     node: str,
@@ -335,6 +425,9 @@ def validate_node(
         client, node, device_id, records, max_skew_s
     )
     ts_errs.extend(extra_ts_errs)
+    rows = named_records(node, records)
+    boot_errs = check_boot_times(rows) if node == "device_stats" else []
+    ts_errs.extend(boot_errs)
     contiguous = all(b == a + 1 for a, b in zip(seqs, seqs[1:]))
     return NodeValidationReport(
         node=node,
@@ -346,10 +439,12 @@ def validate_node(
         seq_contiguous=contiguous,
         epoch_leaks=leaks,
         fix_count=fixes,
+        boot_times_valid=len(boot_errs) == 0,
         cycle_seqs=seqs,
         timestamps_ms=[rec.ts_ms for rec in records],
         min_gap_s=round(min_gap, 3),
         max_gap_s=round(max_gap, 3),
         max_skew_s=skew,
         errors=pay_errs + ts_errs,
+        records=rows,
     )
