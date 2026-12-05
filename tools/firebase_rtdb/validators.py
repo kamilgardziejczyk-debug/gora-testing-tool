@@ -57,6 +57,7 @@ class NodeValidationReport:
     seq_contiguous: bool
     epoch_leaks: int
     fix_count: int
+    boot_times_valid: bool = True
     cycle_seqs: list[int] = field(default_factory=list)
     timestamps_ms: list[int] = field(default_factory=list)
     min_gap_s: float = 0.0
@@ -181,6 +182,55 @@ def _validate_latest_snapshot(
         if latest.get("schema_version") != 1 or latest.get("source") != "gnss":
             errors.append("latest location missing schema_version=1 or source='gnss'")
     return (len(errors) == 0, errors)
+
+
+# How far apart two `device_stats` records of one boot may put that boot's start.
+# Firebase keys are whole seconds and uptime_s is truncated, so 1-2 s is normal;
+# a CCLK resync can move the clock by a few more. A record converted with the
+# wrong boot's offset is off by at least one boot (minutes on the bench).
+BOOT_START_TOLERANCE_S = 10.0
+
+
+def _boot_starts(rows: list[dict[str, Any]]) -> dict[int, list[tuple[float, float]]]:
+    """Group `(boot_start_s, ts_s)` per `reset_count`, from rows with numeric fields."""
+    boots: dict[int, list[tuple[float, float]]] = {}
+    for row in rows:
+        rc, up = row.get("reset_count"), row.get("uptime_s")
+        if not isinstance(rc, int) or isinstance(rc, bool) or not _is_num(up):
+            continue
+        ts_s = row["ts_ms"] / 1000.0
+        boots.setdefault(rc, []).append((ts_s - float(up), ts_s))
+    return boots
+
+
+def check_boot_times(rows: list[dict[str, Any]]) -> list[str]:
+    """Check that `device_stats` timestamps agree with the boot they were recorded in.
+
+    Each record carries `reset_count` (which boot) and `uptime_s` (when in that
+    boot), so `ts - uptime_s` is the Unix time that boot started. It must be the
+    same for every record of a boot, and a boot's records must all predate the
+    start of the next boot. A record stored before a reset and converted to Unix
+    time after it with the new boot's offset (HALO-172) breaks both rules."""
+    boots = _boot_starts(rows)
+    errors: list[str] = []
+    for rc in sorted(boots):
+        starts = [start for start, _ in boots[rc]]
+        spread = max(starts) - min(starts)
+        if spread > BOOT_START_TOLERANCE_S:
+            errors.append(
+                f"reset_count={rc}: records disagree on the boot start by {spread:.0f} s "
+                f"(a record converted with another boot's time offset)"
+            )
+    ordered = sorted(boots)
+    for prev, nxt in zip(ordered, ordered[1:]):
+        last_ts = max(ts for _, ts in boots[prev])
+        next_start = min(start for start, _ in boots[nxt])
+        if last_ts > next_start + BOOT_START_TOLERANCE_S:
+            errors.append(
+                f"reset_count={prev}: record at {last_ts:.0f} is {last_ts - next_start:.0f} s "
+                f"after boot reset_count={nxt} started at {next_start:.0f}"
+            )
+    return errors
 
 
 def _check_device_stats_records(
@@ -375,6 +425,9 @@ def validate_node(
         client, node, device_id, records, max_skew_s
     )
     ts_errs.extend(extra_ts_errs)
+    rows = named_records(node, records)
+    boot_errs = check_boot_times(rows) if node == "device_stats" else []
+    ts_errs.extend(boot_errs)
     contiguous = all(b == a + 1 for a, b in zip(seqs, seqs[1:]))
     return NodeValidationReport(
         node=node,
@@ -386,11 +439,12 @@ def validate_node(
         seq_contiguous=contiguous,
         epoch_leaks=leaks,
         fix_count=fixes,
+        boot_times_valid=len(boot_errs) == 0,
         cycle_seqs=seqs,
         timestamps_ms=[rec.ts_ms for rec in records],
         min_gap_s=round(min_gap, 3),
         max_gap_s=round(max_gap, 3),
         max_skew_s=skew,
         errors=pay_errs + ts_errs,
-        records=named_records(node, records),
+        records=rows,
     )

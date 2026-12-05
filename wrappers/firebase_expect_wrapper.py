@@ -36,12 +36,14 @@ VARIABLES = (
     "seq_contiguous",
     "epoch_leaks",
     "fix_count",
+    "boot_times_valid",
     "cycle_seqs",
     "min_gap_s",
     "max_gap_s",
     "max_skew_s",
     "errors",
     "records",
+    "checkpoints",
 )
 
 
@@ -70,6 +72,10 @@ class _RunClock:
         known = ", ".join(sorted(["run", "command", *self.checkpoints_ms]))
         raise ValueError(f"FirebaseExpect: unknown checkpoint {since!r} (known: {known})")
 
+    def snapshot(self) -> dict[str, int]:
+        """Return `run` and every named checkpoint as epoch ms, for `{checkpoints}`."""
+        return {"run": self.run_start_ms, **self.checkpoints_ms}
+
 
 _CLOCK = _RunClock()
 
@@ -85,6 +91,7 @@ def _report_to_variables(report: NodeValidationReport) -> dict[str, Any]:
         "seq_contiguous": report.seq_contiguous,
         "epoch_leaks": report.epoch_leaks,
         "fix_count": report.fix_count,
+        "boot_times_valid": report.boot_times_valid,
         "cycle_seqs": report.cycle_seqs,
         "min_gap_s": report.min_gap_s,
         "max_gap_s": report.max_gap_s,
@@ -216,6 +223,7 @@ class FirebaseExpectWrapper(Wrapper):
                     client, self.node, device_id, since_ms, int(time.time() * 1000.0), self.max_skew_s, identity
                 )
                 last_vars = _report_to_variables(report)
+                last_vars["checkpoints"] = _CLOCK.snapshot()
                 last_err = None
                 if self.expression.evaluate(last_vars):
                     return (True, last_vars, None)
