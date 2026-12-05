@@ -178,10 +178,11 @@ groups:
   - !Group
     name: "Validate The Held Record In Firebase"
     commands:
-      # The record was produced when it was held, which is when the host saw the
-      # holding line (UART latency well under 1 s; Firebase keys are whole
-      # seconds). Stamped at sync time instead, it would be off by the LTE
-      # attach time.
+      # The record was produced when it was held. `held_at` is marked when the
+      # holding-line check completes, which can trail the line by a couple of
+      # seconds, and the network clock differs from the host's by ~1-2 s, so
+      # allow 5 s. Stamped at sync time instead, the record would not be
+      # before `synced_at`.
       - !FirebaseExpect
         name: "No-Fix locations Record Carries The Time It Was Produced"
         node: locations
@@ -189,7 +190,7 @@ groups:
         timeout_s: 45
         validation: >-
           {count} >= 1 and {valid} and {epoch_leaks} == 0
-          and any(r['fix'] == 0 and abs(r['ts_ms'] - {checkpoints}['held_at']) <= 3000
+          and any(r['fix'] == 0 and abs(r['ts_ms'] - {checkpoints}['held_at']) <= 5000
                   and r['ts_ms'] < {checkpoints}['synced_at'] for r in {records})
 
       - !FirebaseExpect
