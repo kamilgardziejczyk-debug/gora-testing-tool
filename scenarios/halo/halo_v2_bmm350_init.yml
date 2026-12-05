@@ -1,0 +1,67 @@
+---
+# HALO PCB v2 only: BMM350 Magnetometer Comes Up At Boot.
+#
+#   python3 main.py -t scenarios/halo/halo_v2_bmm350_init.yml
+#
+# PCB v2 (HALO, nRF54LM20A) only: PCB v1 has no magnetometer, so this
+# scenario fails on a v1 board by design.
+#
+# The BMM350 sits on the nPM1300 I2C bus (i2c21 @0x14) and is powered from
+# nPM1300 LDO1. The firmware starts the Zephyr bmm350 driver once the PMIC
+# turns the sensor rails on, logs one sample and suspends the sensor:
+#
+#   BMM350 ready: x=<mG> y=<mG> z=<mG> mG
+#
+# An all-zero sample means the driver came up but read nothing, so it fails.
+# The scenario also checks the other devices on i2c21. The nPM1300 fuel gauge
+# must read a real battery voltage: with I2C RTIO enabled (the upstream bmm350
+# driver selects it) the nPM1300 burst writes are split and it reads 0 V.
+#
+# Note: HALO firmware runs a Monitor cycle ~25 s after boot; the scenario
+# powers the DUT off before that LTE upload.
+name: "HALO v2 - BMM350 Magnetometer Init"
+
+dut_log:
+  port: "/dev/halo-uart"
+  baud: 115200
+
+groups:
+  - !Group
+    name: "Power Cycle And I2C21 Devices"
+    commands:
+      - !Ppk2
+        name: "Power Cycle DUT At 3.7 V"
+        action: power_cycle
+        voltage_mv: 3700
+        off_s: 2.0
+
+      - !DutLogExpect
+        name: "nPM1300 Ready"
+        validation: 'matches({line}, r"nPM1300 ready")'
+        since: group
+        timeout_s: 15
+
+      - !DutLogExpect
+        name: "nPM1300 Fuel Gauge Reads The Battery"
+        validation: 'matches({line}, r"Fuel gauge: [34]\.[0-9]{3} V")'
+        since: group
+        timeout_s: 15
+
+      - !DutLogExpect
+        name: "BMM350 Ready With A Non-Zero Sample"
+        validation: 'matches({line}, r"BMM350 ready: (?!x=0 y=0 z=0 )x=-?[0-9]+ y=-?[0-9]+ z=-?[0-9]+ mG")'
+        since: group
+        timeout_s: 15
+
+      - !DutLogExpect
+        name: "HDC1080 Initialised On The Same Bus"
+        validation: 'matches({line}, r"HDC1080 initialised")'
+        since: group
+        timeout_s: 20
+
+  - !Group
+    name: "Teardown"
+    commands:
+      - !Ppk2
+        name: "Power Off DUT"
+        action: power_off

@@ -1,0 +1,59 @@
+---
+# HALO PCB v2 only: BMP581 Barometer Comes Up At Boot.
+#
+#   python3 main.py -t scenarios/halo/halo_v2_bmp581_init.yml
+#
+# PCB v2 (HALO, nRF54LM20A) only: PCB v1 has no barometer, so this scenario
+# fails on a v1 board by design.
+#
+# The BMP581 sits on SPI (spi23, CS P1.09). The firmware starts it once the
+# PMIC turns the sensor rails on, logs one sample and puts it into standby:
+#
+#   BMP581 ready: p=<Pa> Pa t=<milli-degC> mC
+#
+# The sample must be plausible for a bench: 90-110 kPa and 10-60 degC.
+# The driver switches SPI to RTIO, so the scenario also checks the other
+# devices on spi23 (BMI270, MAX30001).
+#
+# Note: HALO firmware runs a Monitor cycle ~25 s after boot; the scenario
+# powers the DUT off before that LTE upload.
+name: "HALO v2 - BMP581 Barometer Init"
+
+dut_log:
+  port: "/dev/halo-uart"
+  baud: 115200
+
+groups:
+  - !Group
+    name: "Power Cycle And SPI23 Devices"
+    commands:
+      - !Ppk2
+        name: "Power Cycle DUT At 3.7 V"
+        action: power_cycle
+        voltage_mv: 3700
+        off_s: 2.0
+
+      - !DutLogExpect
+        name: "BMP581 Ready With A Plausible Sample"
+        validation: 'matches({line}, r"BMP581 ready: p=(9[0-9]{4}|10[0-9]{4}) Pa t=[1-5][0-9]{4} mC")'
+        since: group
+        timeout_s: 15
+
+      - !DutLogExpect
+        name: "BMI270 Initialised On The Same Bus"
+        validation: 'matches({line}, r"BMI270 backend initialised")'
+        since: group
+        timeout_s: 20
+
+      - !DutLogExpect
+        name: "MAX30001 Initialised On The Same Bus"
+        validation: 'matches({line}, r"MAX30001 configuration verified")'
+        since: group
+        timeout_s: 20
+
+  - !Group
+    name: "Teardown"
+    commands:
+      - !Ppk2
+        name: "Power Off DUT"
+        action: power_off
