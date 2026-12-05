@@ -41,6 +41,7 @@ VARIABLES = (
     "max_gap_s",
     "max_skew_s",
     "errors",
+    "records",
 )
 
 
@@ -89,6 +90,7 @@ def _report_to_variables(report: NodeValidationReport) -> dict[str, Any]:
         "max_gap_s": report.max_gap_s,
         "max_skew_s": report.max_skew_s,
         "errors": report.errors,
+        "records": report.records,
     }
 
 

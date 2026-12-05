@@ -1,0 +1,125 @@
+---
+# HALO Regression 08: Sensor Init And BLE Sensor Streams (S3 IMU, S4 BioZ, S1 ECG).
+#
+#   python3 main.py -t scenarios/halo/halo_fs_08_ble_sensor_streams.yml
+#
+# Covers the body sensors: BMI270 and MAX30001 init, and the binary sensor
+# streams over BLE NUS (start command, one valid packet, stop command). Boot
+# and storage are halo_fs_01_boot_storage.yml.
+#
+# Bench notes:
+#   - IMU (S3) needs nothing attached.
+#   - "Open Leads Reported" expects a bench WITHOUT electrodes; drop it on a
+#     bench with electrodes or an ECG simulator.
+#   - BioZ (S4) streams with open leads too.
+#   - ECG (S1) is checked last: on HALO 0.6.5/0.7.0 no ECG segment is published
+#     with open leads, so it fails on a bare bench.
+#
+# Note: HALO firmware runs a Monitor cycle ~25 s after boot, so one small LTE
+# upload happens during this scenario.
+name: "HALO FS 08 - Sensor Init & BLE Sensor Streams (IMU, BioZ, ECG)"
+
+dut_log:
+  port: "/dev/halo-uart"
+  baud: 115200
+
+groups:
+  - !Group
+    name: "Power Cycle And Sensor Init"
+    commands:
+      - !Ppk2
+        name: "Power Cycle DUT At 3.7 V"
+        action: power_cycle
+        voltage_mv: 3700
+        off_s: 2.0
+
+      - !DutLogExpect
+        name: "BMI270 IMU Backend Initialised"
+        validation: 'matches({line}, r"BMI270 backend initialised")'
+        since: group
+        timeout_s: 20
+
+      - !DutLogExpect
+        name: "MAX30001 Configuration Verified"
+        validation: 'matches({line}, r"MAX30001 configuration verified")'
+        since: group
+        timeout_s: 20
+
+      - !DutLogExpect
+        name: "MAX30001 Reports Open Leads (Bench Without Electrodes)"
+        validation: 'matches({line}, r"MAX30001 (leads off|ECG DC lead-off|BioZ lead-off|DC lead-off|BioZ over-range|ECG stats:.*leadoff=[1-9])")'
+        since: group
+        timeout_s: 65
+
+  - !Group
+    name: "BLE S3 IMU Stream"
+    commands:
+      - !BleCentral
+        name: "C5 Starts S3 IMU Stream, C6 Stops It"
+        device: "HALO"
+        service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        scan_timeout_s: 15
+        actions:
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "7777433500007096"
+              encoding: hex
+          - notify:
+              uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+              validation: '{value}.startswith("77775333") and {size} >= 64'
+              timeout_s: 10
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "7777433600009ff2"
+              encoding: hex
+
+  - !Group
+    name: "BLE S4 BioZ Stream"
+    commands:
+      - !BleCentral
+        name: "C7 Starts S4 BioZ Stream, C8 Stops It"
+        device: "HALO"
+        service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        scan_timeout_s: 15
+        actions:
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "777743370000c52e"
+              encoding: hex
+          - notify:
+              uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+              validation: '{value}.startswith("77775334") and {size} == 72'
+              timeout_s: 10
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "7777433800008fe9"
+              encoding: hex
+
+  - !Group
+    name: "BLE S1 ECG Stream"
+    commands:
+      - !BleCentral
+        name: "C1 Starts S1 ECG Stream, C2 Stops It"
+        device: "HALO"
+        service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        scan_timeout_s: 15
+        actions:
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "77774331000013f7"
+              encoding: hex
+          - notify:
+              uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+              validation: '{value}.startswith("77775331") and {size} == 108'
+              timeout_s: 10
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "777743320000fc93"
+              encoding: hex
+
+  - !Group
+    name: "Teardown"
+    commands:
+      - !Ppk2
+        name: "Power Off DUT"
+        action: power_off

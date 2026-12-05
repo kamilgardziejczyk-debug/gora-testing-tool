@@ -728,10 +728,10 @@ scoped `since: group`. Not yet run on the bench.
 Scenarios live in one folder per product, and `-t` takes the path to the file:
 
 *   `scenarios/propadz/`: Propadz scenarios (tracker, HRV, longevity, card, power).
-*   `scenarios/halo/`: Equihealth HALO (nRF52840 + nRF9151) regression scenarios, powered by a PPK2 and checked against Firebase.
+*   `scenarios/halo/`: Equihealth HALO (nRF52840 + nRF9151) regression scenarios, powered by a PPK2 and checked against Firebase. What needs body sensors is kept apart from what does not, so a bench without ECG electrodes still gets a clean verdict on the rest: boot and storage (`halo_fs_01_boot_storage.yml`) vs sensor init and BLE sensor streams (`halo_fs_08_ble_sensor_streams.yml`), and the CSV telemetry upload (`halo_fs_02_csv_telemetry.yml`: device_stats, locations, firmware) vs the sensor data upload (`halo_fs_07_sensor_data.yml`: raw IMU/ECG/BioZ, biometrics).
 
 ```bash
-python3 main.py -t scenarios/halo/halo_fs_01_mount_inventory_wipe.yml
+python3 main.py -t scenarios/halo/halo_fs_01_boot_storage.yml
 ```
 
 You can design custom test scenarios under `scenarios/<product>/` using the following YAML tags:
@@ -894,7 +894,8 @@ Polls a Firebase Realtime Database for the telemetry a HALO device uploaded, and
 *   `db_url`: (Optional) Database URL. Default: the HALO project database.
 *   `timeout_s`, `poll_interval_s`: (Optional) How long to keep polling until `validation` holds. Defaults `30` and `5`.
 *   `max_skew_s`: (Optional) Allowed difference between record timestamps and wall time. Default `120`.
-*   `validation`: (Required with `node`) Variables: `{count}`, `{valid}`, `{payload_valid}`, `{timestamps_valid}`, `{latest_valid}`, `{seq_contiguous}`, `{epoch_leaks}`, `{fix_count}`, `{cycle_seqs}`, `{min_gap_s}`, `{max_gap_s}`, `{max_skew_s}`, `{errors}`.
+*   `validation`: (Required with `node`) Variables: `{count}`, `{valid}`, `{payload_valid}`, `{timestamps_valid}`, `{latest_valid}`, `{seq_contiguous}`, `{epoch_leaks}`, `{fix_count}`, `{cycle_seqs}`, `{min_gap_s}`, `{max_gap_s}`, `{max_skew_s}`, `{errors}`, `{records}`.
+*   `{records}`: the `device_stats` and `locations` records as dicts with named fields (empty for other nodes), so a scenario can check their content, e.g. `all(r['reg_status'] in (1, 5) for r in {records})`. `device_stats` field names are in `DEVICE_STATS_FIELDS` (`tools/firebase_rtdb/validators.py`); modem values are raw AT indices.
 
 ```yaml
 - !FirebaseExpect
