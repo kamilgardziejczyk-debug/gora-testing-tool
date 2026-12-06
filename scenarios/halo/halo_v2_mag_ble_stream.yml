@@ -1,0 +1,118 @@
+---
+# HALO PCB v2 only: BLE S5 Magnetometer (BMM350) Stream.
+#
+#   python3 main.py -t scenarios/halo/halo_v2_mag_ble_stream.yml
+#
+# PCB v2 (HALO, nRF54LM20A) only: PCB v1 has no magnetometer and does not
+# answer C9/CA, so this scenario fails on a v1 board by design. It sits next
+# to halo_fs_08_ble_sensor_streams.yml (S1/S3/S4), which runs on both boards.
+#
+# C9 (0x4339) starts the stream, CA (0x4341, the plan's "C10") stops it. Each
+# S5 (0x5335) packet is one second: 25 samples of x, y, z little-endian int16
+# in 0.1 uT, so payload_len is 150 (0x0096) and the frame is 158 bytes. The
+# sensor is suspended when nothing uses it, so the console shows it starting
+# for the BLE user (users 0x2) and stopping again:
+#   - after CA,
+#   - when the central disconnects without CA.
+#
+# Note: the firmware runs a Monitor cycle ~20 s after boot, so one small LTE
+# upload happens during this scenario (as in fs_08).
+name: "HALO v2 - BLE S5 Magnetometer Stream"
+
+dut_log:
+  port: "/dev/halo-uart"
+  baud: 115200
+
+groups:
+  - !Group
+    name: "Power Cycle And Magnetometer Self-Test"
+    commands:
+      - !Ppk2
+        name: "Power Cycle DUT At 3.7 V"
+        action: power_cycle
+        voltage_mv: 3700
+        off_s: 2.0
+
+      - !DutLogExpect
+        name: "BMM350 Data-Ready Interrupt At 25 Hz"
+        validation: 'matches({line}, r"BMM350 DRDY: [0-9]+ interrupts, 2[3-7]\.[0-9]{2} Hz, first [0-9]+ us after resume, idle level 0")'
+        since: group
+        timeout_s: 20
+
+  - !Group
+    name: "C9 Starts S5, CA Stops It"
+    commands:
+      # The first S5 is about 1 s after C9 (one full segment). Two packets are
+      # checked so a stream that stops after one does not pass.
+      - !BleCentral
+        name: "C9 Starts S5 Magnetometer Stream, CA Stops It"
+        device: "HALO"
+        service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        scan_timeout_s: 15
+        actions:
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "777743390000d535"
+              encoding: hex
+          - notify:
+              uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+              validation: '{value}.startswith("777753350096") and {size} == 158 and {value}[12:-4].strip("0") != ""'
+              timeout_s: 10
+          - notify:
+              uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+              validation: '{value}.startswith("777753350096") and {size} == 158'
+              timeout_s: 5
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "777743410000932f"
+              encoding: hex
+              wait_after_ms: 2000
+
+      - !DutLogExpect
+        name: "BMM350 Woke Up For The BLE User"
+        validation: 'matches({line}, r"BMM350 running, users 0x2")'
+        since: group
+        timeout_s: 5
+
+      - !DutLogExpect
+        name: "BMM350 Suspended After CA, No Samples Missed"
+        validation: 'matches({line}, r"BMM350 run: [0-9]+ samples, none missed")'
+        since: group
+        timeout_s: 5
+
+  - !Group
+    name: "Disconnect Without CA Stops The Stream"
+    commands:
+      - !BleCentral
+        name: "C9 Starts S5, Central Disconnects Without CA"
+        device: "HALO"
+        service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        scan_timeout_s: 15
+        actions:
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "777743390000d535"
+              encoding: hex
+          - notify:
+              uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+              validation: '{value}.startswith("777753350096") and {size} == 158'
+              timeout_s: 10
+
+      - !DutLogExpect
+        name: "BMM350 Woke Up For The BLE User"
+        validation: 'matches({line}, r"BMM350 running, users 0x2")'
+        since: group
+        timeout_s: 5
+
+      - !DutLogExpect
+        name: "BMM350 Suspended After The Disconnect"
+        validation: 'matches({line}, r"BMM350 run: [0-9]+ samples, none missed")'
+        since: group
+        timeout_s: 10
+
+  - !Group
+    name: "Teardown"
+    commands:
+      - !Ppk2
+        name: "Power Off DUT"
+        action: power_off
