@@ -29,6 +29,11 @@ That last point is now something the syntax lets you write by mistake. This
 tag waits for its expression to become true, so a negative one - `not
 matches({log}, "PANIC")` - is already true before the DUT has said anything
 and passes instantly, testing nothing. Assert what the DUT *must* say.
+
+`mark_checkpoint: <name>` saves the time the matching line arrived as a named
+checkpoint for a later !FirebaseExpect (`since: <name>`, `{checkpoints}`).
+Unlike a separate `!FirebaseExpect mark_checkpoint` after this check, it is
+not shifted by how long this check waited before the line was examined.
 """
 
 from __future__ import annotations
@@ -41,6 +46,7 @@ import yaml
 from tools.dut_logger import DeviceLine, LogSession
 
 from .expression import Expression, compile_expression
+from .firebase_expect_wrapper import mark_checkpoint
 from .wrapper import Wrapper
 
 
@@ -102,6 +108,7 @@ class DutLogExpectWrapper(Wrapper):
         self.expression: Expression | None = None
         self.since: str = SINCE_SCENARIO
         self.timeout_s: float = DEFAULT_TIMEOUT_S
+        self.mark_checkpoint: str | None = None
 
     def parse(self) -> None:
         tag_name = self.command_node.tag.lstrip("!").rstrip(":")
@@ -121,6 +128,8 @@ class DutLogExpectWrapper(Wrapper):
                 self.since = value_node.value
             elif key == "timeout_s":
                 self.timeout_s = float(value_node.value)
+            elif key == "mark_checkpoint":
+                self.mark_checkpoint = value_node.value
 
         self._validate()
 
@@ -172,6 +181,18 @@ class DutLogExpectWrapper(Wrapper):
             scanned,
             match.text,
         )
+
+        if self.mark_checkpoint is not None:
+            # Stamp the time the line arrived, not now: the check may run
+            # seconds after the line (an earlier check was still waiting).
+            # `at` is monotonic, so shift it onto the wall clock.
+            at_ms = int((time.time() - (time.monotonic() - match.at)) * 1000.0)
+            mark_checkpoint(self.mark_checkpoint, at_ms)
+            LOGGER.info(
+                "DutLogExpect: marked checkpoint %r at %d ms (line arrival)",
+                self.mark_checkpoint,
+                at_ms,
+            )
 
     def _require_session(self) -> LogSession:
         """The run's log session, or an explanation of why there isn't one."""

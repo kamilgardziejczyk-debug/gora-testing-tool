@@ -121,9 +121,6 @@ groups:
         validation: 'matches({line}, r"Clock synced from network: unix 1\d{9}")'
         since: group
         timeout_s: 240
-
-      - !FirebaseExpect
-        name: "Mark Clock Synced"
         mark_checkpoint: "synced_at"
 
       - !DutLogExpect

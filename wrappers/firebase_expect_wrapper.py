@@ -55,11 +55,11 @@ class _RunClock:
         self.run_start_ms = int(time.time() * 1000.0)
         self.checkpoints_ms: dict[str, int] = {}
 
-    def mark(self, name: str) -> int:
-        """Save and return the current epoch timestamp in ms under `name`."""
-        now_ms = int(time.time() * 1000.0)
-        self.checkpoints_ms[name] = now_ms
-        return now_ms
+    def mark(self, name: str, at_ms: int | None = None) -> int:
+        """Save and return `at_ms` (default: now) as epoch ms under `name`."""
+        stamp_ms = int(time.time() * 1000.0) if at_ms is None else at_ms
+        self.checkpoints_ms[name] = stamp_ms
+        return stamp_ms
 
     def resolve(self, since: str, command_start_ms: int) -> int:
         """Resolve `'run'`, `'command'`, or a named checkpoint to epoch ms."""
@@ -78,6 +78,15 @@ class _RunClock:
 
 
 _CLOCK = _RunClock()
+
+
+def mark_checkpoint(name: str, at_ms: int | None = None) -> int:
+    """Save a named checkpoint for later `since:` / `{checkpoints}` use.
+
+    Lets other tags (e.g. !DutLogExpect) stamp a checkpoint with the time an
+    event was observed rather than the time a later command ran.
+    """
+    return _CLOCK.mark(name, at_ms)
 
 
 def _report_to_variables(report: NodeValidationReport) -> dict[str, Any]:
