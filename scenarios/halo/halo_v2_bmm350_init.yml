@@ -13,6 +13,16 @@
 #   BMM350 ready: x=<mG> y=<mG> z=<mG> mG
 #
 # An all-zero sample means the driver came up but read nothing, so it fails.
+#
+# The firmware then checks the data-ready interrupt (BMM_INT, P0.02): it wakes
+# the sensor at 25 Hz for 1 s, counts the interrupts and logs
+#
+#   BMM350 DRDY: <n> interrupts, <rate> Hz, first <us> us after resume, idle level 0
+#
+# The rate must be 25 Hz (+-2 Hz): 100 Hz means the ODR setting was dropped
+# (the sensor reset value). Idle level 0 means the line is active high, as
+# configured in the board DT.
+#
 # The scenario also checks the other devices on i2c21. The nPM1300 fuel gauge
 # must read a real battery voltage: with I2C RTIO enabled (the upstream bmm350
 # driver selects it) the nPM1300 burst writes are split and it reads 0 V.
@@ -50,6 +60,12 @@ groups:
       - !DutLogExpect
         name: "BMM350 Ready With A Non-Zero Sample"
         validation: 'matches({line}, r"BMM350 ready: (?!x=0 y=0 z=0 )x=-?[0-9]+ y=-?[0-9]+ z=-?[0-9]+ mG")'
+        since: group
+        timeout_s: 15
+
+      - !DutLogExpect
+        name: "BMM350 Data-Ready Interrupt At 25 Hz"
+        validation: 'matches({line}, r"BMM350 DRDY: [0-9]+ interrupts, 2[3-7]\.[0-9]{2} Hz, first [0-9]+ us after resume, idle level 0")'
         since: group
         timeout_s: 15
 
