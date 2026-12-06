@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import base64
 import binascii
+import math
+import struct
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -18,6 +20,7 @@ NODE_NAMES = (
     "raw_ecg",
     "raw_imu",
     "raw_bioz",
+    "raw_mag",
 )
 
 # Names of the `device_stats` data array, by index. Indices 2-39 are the
@@ -65,7 +68,42 @@ RAW_SPECS: dict[str, tuple[int, int, int, int]] = {
     "raw_ecg": (440, 560, 3500, 6500),
     "raw_imu": (440, 560, 3500, 6500),
     "raw_bioz": (420, 540, 24000, 36000),
+    # PCB v2 BMM350: 4 s at 25 Hz of int16 x,y,z (6 B per sample) = 600 B.
+    # Raw keys and "end" are whole seconds (the firmware drops the ms), so a
+    # 4 s batch reads as 3, 4 or 5 s.
+    "raw_mag": (540, 660, 2900, 5100),
 }
+
+# raw_mag samples are int16 x,y,z in 0.1 uT, little endian, interleaved
+RAW_MAG_SAMPLE_BYTES = 6
+RAW_MAG_LSB_UT = 0.1
+
+
+def decode_raw_mag(raw: bytes) -> list[tuple[float, float, float]]:
+    """Decode a `raw_mag` payload into (x, y, z) samples in uT."""
+    n = len(raw) // RAW_MAG_SAMPLE_BYTES
+    vals = struct.unpack(f"<{n * 3}h", raw[: n * RAW_MAG_SAMPLE_BYTES])
+    return [
+        (vals[i] * RAW_MAG_LSB_UT, vals[i + 1] * RAW_MAG_LSB_UT, vals[i + 2] * RAW_MAG_LSB_UT)
+        for i in range(0, len(vals), 3)
+    ]
+
+
+def raw_mag_summary(raw: bytes) -> dict[str, Any]:
+    """Sample count, mean x/y/z, mean |B| and its spread, all in uT."""
+    samples = decode_raw_mag(raw)
+    if not samples:
+        return {"samples": 0}
+    n = len(samples)
+    mags = [math.sqrt(x * x + y * y + z * z) for x, y, z in samples]
+    b_mean = sum(mags) / n
+    return {
+        "samples": n,
+        "mean_ut": [round(sum(s[i] for s in samples) / n, 2) for i in range(3)],
+        "b_ut": round(b_mean, 2),
+        "b_std_ut": round(math.sqrt(sum((m - b_mean) ** 2 for m in mags) / n), 3),
+        "all_zero": all(x == 0 and y == 0 and z == 0 for x, y, z in samples),
+    }
 
 
 @dataclass(frozen=True)
@@ -371,6 +409,13 @@ def _check_raw_records(
                     payload_errors.append(
                         f"{rec.key}: decoded {nbytes}B outside even [{min_bytes}, {max_bytes}]B"
                     )
+                elif node == "raw_mag":
+                    if nbytes % RAW_MAG_SAMPLE_BYTES != 0:
+                        payload_errors.append(
+                            f"{rec.key}: {nbytes}B is not whole x,y,z int16 samples"
+                        )
+                    elif raw_mag_summary(decoded)["all_zero"]:
+                        payload_errors.append(f"{rec.key}: all samples are zero")
             except (binascii.Error, ValueError) as exc:
                 payload_errors.append(f"{rec.key}: invalid base64 ({exc})")
         if not isinstance(end_ms, int) or isinstance(end_ms, bool):
@@ -415,8 +460,10 @@ def _dispatch_payload_checks(
 def named_records(node: str, records: list[TimelineRecord]) -> list[dict[str, Any]]:
     """Return `device_stats`/`locations`/`biometrics` records as dicts with named fields.
 
-    Every dict carries `ts_ms`. Other nodes return an empty list: their payloads
-    are raw sensor chunks with nothing to assert on field by field."""
+    Every dict carries `ts_ms`. `raw_mag` records are decoded into a summary
+    (`samples`, `mean_ut`, `b_ut`, `b_std_ut`, `end`). Other nodes return an
+    empty list: their payloads are raw sensor chunks with nothing to assert on
+    field by field."""
     named: list[dict[str, Any]] = []
     for rec in records:
         payload = rec.payload if isinstance(rec.payload, dict) else {}
@@ -432,6 +479,13 @@ def named_records(node: str, records: list[TimelineRecord]) -> list[dict[str, An
             row = dict(zip(BIOMETRICS_FIELDS, data))
         elif node == "locations":
             row = dict(payload)
+        elif node == "raw_mag":
+            try:
+                raw = base64.b64decode(payload.get("data", ""), validate=True)
+            except (binascii.Error, ValueError, TypeError):
+                continue
+            row = raw_mag_summary(raw)
+            row["end"] = payload.get("end")
         else:
             continue
         row["ts_ms"] = rec.ts_ms

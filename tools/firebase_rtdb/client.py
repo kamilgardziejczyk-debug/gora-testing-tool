@@ -18,7 +18,7 @@ DEFAULT_HTTP_TIMEOUT_S = 15.0
 DEFAULT_HTTP_RETRIES = 3
 
 TIMELINE_SUBPATH_NODES = frozenset({"device_stats", "locations"})
-DIRECT_MONTH_NODES = frozenset({"biometrics", "raw_ecg", "raw_imu", "raw_bioz"})
+DIRECT_MONTH_NODES = frozenset({"biometrics", "raw_ecg", "raw_imu", "raw_bioz", "raw_mag"})
 
 
 @dataclass(frozen=True)

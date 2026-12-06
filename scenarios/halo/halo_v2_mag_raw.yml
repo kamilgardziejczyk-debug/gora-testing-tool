@@ -1,0 +1,179 @@
+---
+# HALO PCB v2 only: Raw Magnetometer (BMM350) Window Into Firebase `raw_mag`.
+#
+#   python3 main.py -t scenarios/halo/halo_v2_mag_raw.yml
+#
+# PCB v2 (HALO, nRF54LM20A) only: PCB v1 has no magnetometer, so this
+# scenario fails on a v1 board by design.
+#
+# The IMU raw timer also asks for a magnetometer window: the BMM350 wakes up,
+# runs at 25 Hz paced by its data-ready interrupt, and 20 s of 0.1 uT XYZ
+# samples are written as 5 batches of 4 s (mag/mag_rawN.data). The next
+# Monitor cycle uploads each batch as one `raw_mag` record:
+#
+#   raw_mag/<id>/<YYYY-MM>/t_<first sample ms>: {"data": <base64>, "end": <ms>}
+#
+# "data" is int16 x,y,z per sample, little endian, 0.1 uT. The scenario
+# checks the window on the console (samples, none missed), that the 5
+# batches are on flash and then drained, and in Firebase: 5 records of
+# ~100 samples, contiguous over ~20 s (keys and "end" are whole seconds, so
+# within 1 s), a plausible field (10-300 uT; the
+# bench board reads ~110 uT with its hard-iron offset) and a quiet one on a
+# still bench (|B| spread under 5 uT).
+#
+# Requires dev schedule firmware (`CONFIG_APP_FIELD_TEST_SCHEDULE=n`: raw
+# window at 330-352 s, then every 600 s; Monitor every 300 s, first at 20 s).
+# The 320 s cycle runs GNSS first, so its LTE upload usually starts after the
+# window and carries it (about 8 minutes, 2 LTE sessions); with a fast GNSS
+# fix it comes in the 620 s cycle instead (about 12 minutes, 3 sessions).
+name: "HALO v2 - Raw Magnetometer Window Into Firebase raw_mag"
+
+dut_log:
+  port: "/dev/halo-uart"
+  baud: 115200
+
+groups:
+  - !Group
+    name: "Boot Dev Schedule And Wipe LittleFS"
+    commands:
+      - !FirebaseExpect
+        name: "Mark Test Start Checkpoint"
+        mark_checkpoint: "mag_start"
+
+      - !Ppk2
+        name: "Power Cycle DUT At 3.7 V"
+        action: power_cycle
+        voltage_mv: 3700
+        off_s: 2.0
+
+      - !DutLogExpect
+        name: "Verify Dev Schedule (300 s Monitor Period)"
+        validation: 'matches({line}, r"Monitor Mode periodic trigger enabled \(period=300 s\)")'
+        since: group
+        timeout_s: 20
+
+      - !DutLogExpect
+        name: "BMM350 Data-Ready Interrupt At 25 Hz"
+        validation: 'matches({line}, r"BMM350 DRDY: [0-9]+ interrupts, 2[3-7]\.[0-9]{2} Hz, first [0-9]+ us after resume, idle level 0")'
+        since: group
+        timeout_s: 20
+
+      - !DutLogExpect
+        name: "LittleFS Mounted Before BLE Wipe"
+        validation: 'matches({line}, r"LittleFS mounted at /lfs")'
+        since: group
+        timeout_s: 20
+
+      - !BleCentral
+        name: "Wipe LittleFS Via BLE F2"
+        device: "HALO"
+        service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        scan_timeout_s: 15
+        actions:
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "77774632000092c4"
+              encoding: hex
+
+      - !DutLogExpect
+        name: "Storage Wipe Finished"
+        validation: 'matches({line}, r"=== STORAGE WIPE END ===")'
+        since: group
+        timeout_s: 15
+
+  - !Group
+    name: "Raw Magnetometer Window Written To LittleFS"
+    commands:
+      - !DutLogExpect
+        name: "MAG Raw Write Started With The IMU Window"
+        validation: 'matches({line}, r"Raw MAG data write started")'
+        since: group
+        timeout_s: 400
+
+      - !DutLogExpect
+        name: "MAG Raw Write Finished (5 Batches)"
+        validation: 'matches({line}, r"Raw MAG data write finished")'
+        since: command
+        timeout_s: 40
+
+      - !DutLogExpect
+        name: "Window Of ~550 Samples, None Missed"
+        validation: 'matches({line}, r"BMM350 run: 5[2-8][0-9] samples, none missed")'
+        since: group
+        timeout_s: 15
+
+      # The inventory prints while the BLE command is still running, so the
+      # check below reads the whole group, not only lines after it.
+      - !BleCentral
+        name: "Request LittleFS Inventory Via BLE F1"
+        device: "HALO"
+        service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        scan_timeout_s: 15
+        actions:
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "7777463100007da0"
+              encoding: hex
+
+      - !DutLogExpect
+        name: "5 MAG Batches On Flash (10 Files, ~3 kB)"
+        validation: 'matches({line}, r"raw\s+mag\s+files=10 bytes=(2[6-9]|3[0-3])[0-9]{2}")'
+        since: group
+        timeout_s: 20
+
+  - !Group
+    name: "Monitor Cycle Uploads The MAG Batches"
+    commands:
+      - !DutLogExpect
+        name: "MAG Batch Encoded For Upload"
+        validation: 'matches({line}, r"mag_raw_writer: Encoded [0-9]+ raw bytes \([0-9]+ samples\)")'
+        since: group
+        timeout_s: 420
+
+      - !DutLogExpect
+        name: "Monitor Cycle Completed"
+        validation: 'matches({line}, r"TRIGGER: Cycle complete, battery [34][0-9]{3} mV")'
+        since: command
+        timeout_s: 240
+
+      # The inventory prints while the BLE command is still running, so the
+      # check below reads the whole group, not only lines after it.
+      - !BleCentral
+        name: "Request LittleFS Inventory Via BLE F1"
+        device: "HALO"
+        service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        scan_timeout_s: 15
+        actions:
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "7777463100007da0"
+              encoding: hex
+
+      - !DutLogExpect
+        name: "MAG Directory Drained After Upload"
+        validation: 'matches({line}, r"raw\s+mag\s+files=0\s+bytes=0")'
+        since: group
+        timeout_s: 20
+
+  - !Group
+    name: "Firebase: raw_mag Records"
+    commands:
+      - !FirebaseExpect
+        name: "5 Contiguous 4 s Records, ~100 Samples, Plausible Quiet Field"
+        node: raw_mag
+        since: "mag_start"
+        timeout_s: 45
+        validation: >-
+          {count} == 5 and {valid} and {epoch_leaks} == 0
+          and all(95 <= r['samples'] <= 105 for r in {records})
+          and all(10 <= r['b_ut'] <= 300 and r['b_std_ut'] < 5 for r in {records})
+          and 19000 <= max(r['end'] for r in {records}) - min(r['ts_ms'] for r in {records}) <= 21000
+          and all(any(abs(b['ts_ms'] - a['end']) <= 1000 for b in {records})
+                  for a in {records} if a['end'] != max(r['end'] for r in {records}))
+
+  - !Group
+    name: "Teardown"
+    commands:
+      - !Ppk2
+        name: "Power Off DUT"
+        action: power_off
