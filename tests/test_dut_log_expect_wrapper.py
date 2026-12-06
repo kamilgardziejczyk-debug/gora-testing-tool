@@ -83,3 +83,38 @@ class SinceSearchTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MarkCheckpointTests(unittest.TestCase):
+    """`mark_checkpoint` stamps when the line arrived, not when it was checked."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.session = LogSession(Path(self._tmp.name) / "run.html")
+        self.session.open()
+
+    def tearDown(self):
+        self.session.close()
+        self._tmp.cleanup()
+
+    def test_checkpoint_is_the_line_arrival_time(self):
+        import time
+        from wrappers.firebase_expect_wrapper import _CLOCK
+
+        arrived_ms = time.time() * 1000.0
+        self.session.write_device(HANDOFF)
+        time.sleep(0.5)  # the check runs well after the line
+
+        wrapper = DutLogExpectWrapper(yaml.compose(
+            "!DutLogExpect\n"
+            "validation: 'matches({line}, \"USB Storage is now ACTIVE\")'\n"
+            "timeout_s: 0.2\n"
+            "mark_checkpoint: handoff_at"
+        ))
+        wrapper.group = None
+        wrapper.group_id = None
+        wrapper.parse()
+        wrapper.log_session = self.session
+        wrapper.execute()
+
+        self.assertAlmostEqual(_CLOCK.snapshot()["handoff_at"], arrived_ms, delta=100)

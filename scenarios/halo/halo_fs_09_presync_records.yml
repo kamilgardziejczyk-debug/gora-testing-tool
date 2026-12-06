@@ -141,9 +141,6 @@ groups:
         validation: 'matches({line}, r"Time not synced, holding record \(1 pending\)")'
         since: group
         timeout_s: 15
-
-      - !FirebaseExpect
-        name: "Mark Record Held"
         mark_checkpoint: "held_at"
 
       - !DutLogExpect
@@ -151,9 +148,6 @@ groups:
         validation: 'matches({line}, r"Clock synced from network: unix 1\d{9}")'
         since: group
         timeout_s: 240
-
-      - !FirebaseExpect
-        name: "Mark Clock Synced"
         mark_checkpoint: "synced_at"
 
       - !DutLogExpect
@@ -178,11 +172,10 @@ groups:
   - !Group
     name: "Validate The Held Record In Firebase"
     commands:
-      # The record was produced when it was held. `held_at` is marked when the
-      # holding-line check completes, which can trail the line by a couple of
-      # seconds, and the network clock differs from the host's by ~1-2 s, so
-      # allow 5 s. Stamped at sync time instead, the record would not be
-      # before `synced_at`.
+      # The record was produced when it was held. `held_at` and `synced_at` are
+      # the times those console lines arrived on the host; the network clock
+      # that stamps the record differs from the host's by ~1-2 s, so allow 3 s.
+      # Stamped at sync time instead, the record would be ~6 s after `held_at`.
       - !FirebaseExpect
         name: "No-Fix locations Record Carries The Time It Was Produced"
         node: locations
@@ -190,7 +183,7 @@ groups:
         timeout_s: 45
         validation: >-
           {count} >= 1 and {valid} and {epoch_leaks} == 0
-          and any(r['fix'] == 0 and abs(r['ts_ms'] - {checkpoints}['held_at']) <= 5000
+          and any(r['fix'] == 0 and abs(r['ts_ms'] - {checkpoints}['held_at']) <= 3000
                   and r['ts_ms'] < {checkpoints}['synced_at'] for r in {records})
 
       - !FirebaseExpect
