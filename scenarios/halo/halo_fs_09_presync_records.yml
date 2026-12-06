@@ -4,34 +4,41 @@
 #   python3 main.py -t scenarios/halo/halo_fs_09_presync_records.yml
 #
 # Slot records are stored with Unix time, so a record produced before any time
-# source (no GNSS fix, no LTE yet) cannot be written. It is held in RAM:
+# source (no GNSS fix, no LTE yet) cannot be written. It is held in RAM, at
+# most 8 (PENDING_WRITES_MAX); beyond that the oldest is dropped.
 #
-#   Negative path (boot 1): the GNSS record of a cycle without a fix is held
+#   Boot 1 (lost on reset): the GNSS record of cycle 1 is held
 #   (`Time not synced, holding record (1 pending)`) and power is cut before
-#   LTE syncs the clock. The record is lost, by design (the trade-off accepted
-#   in HALO-172): after the reboot nothing from boot 1 is on flash, and in
+#   any sync. After the reboot nothing from boot 1 is on flash, and in
 #   particular no shard named after uptime.
 #
-#   Positive path (boot 2): the same happens, but the cycle goes on. LTE syncs
-#   the clock, the held record is written then, with the Unix time of the
-#   moment it was produced (not of the sync), and it is uploaded.
+#   Boot 2 (overflow, then own time): with LTE skipped, cycles 1-5 hold 10
+#   records (2 dropped) and cycle 6 holds its GNSS record (3rd drop) before
+#   LTE syncs the clock. The 8 held records are then written with the time
+#   each was produced, plus the cycle 6 device_health record:
 #
-# Requires a test build of HALO firmware with Unix-time slot records
-# (Equihealth_App PR #112) in which a GNSS fix is impossible and LTE only
-# starts after GNSS:
+#     device_stats cycle_seq 2-6 (1 dropped)    locations: GNSS of cycles 3-6
+#
+#   Nothing may reach the flash before the sync.
+#
+# Formerly fs_09 (pre-sync records) and fs_10 (buffer overflow), merged so one
+# test build and one LTE session cover both.
+#
+# Test build (Equihealth_App PR #112 plus the test hook from
+# scenarios/halo/firmware_patches/halo_test_skip_lte_cycles.patch): Monitor
+# cycle every 45 s, GNSS without assistance, cache deleted, 5 s budget (every
+# cycle ends without a fix), and the first 5 cloud connections of each boot
+# fail without touching the radio.
 #
 #   west build ... -- -DCONFIG_APP_FIELD_TEST_SCHEDULE=n \
-#       -DCONFIG_APP_GNSS_AGNSS=n \
-#       -DCONFIG_APP_GNSS_DELETE_ON_STARTUP=y \
-#       -DCONFIG_APP_GNSS_ACQUISITION_TIMEOUT_S=5
+#       -DCONFIG_APP_TRIGGER_MONITOR_MODE_PERIOD_S=45 \
+#       -DCONFIG_APP_TRIGGER_KINETICA_STATS_WINDOW_SECONDS=3600 \
+#       -DCONFIG_APP_GNSS_AGNSS=n -DCONFIG_APP_GNSS_DELETE_ON_STARTUP=y \
+#       -DCONFIG_APP_GNSS_ACQUISITION_TIMEOUT_S=5 \
+#       -DCONFIG_APP_TEST_SKIP_LTE_CYCLES=5
 #
-# (unassisted cold start, cache deleted, 5 s budget: no fix; without A-GNSS
-# the modem is offline during GNSS, so LTE attaches from scratch afterwards,
-# which leaves seconds between the held record and the clock sync).
-# The network must answer AT+CCLK? (the HTTP Date fallback comes after the
-# upload has started, so the held record would only be written next cycle).
-# 2 power cycles, 1 LTE session, about 4 minutes.
-name: "HALO FS 09 - Pre-Sync Records: Lost On Reset, Written With Own Time After Sync"
+# The network must answer AT+CCLK?. 2 power cycles, 1 LTE session, ~7 minutes.
+name: "HALO FS 09 - Pre-Sync Records: Lost On Reset, Oldest Dropped On Overflow, Own Time After Sync"
 
 dut_log:
   port: "/dev/halo-uart"
@@ -98,10 +105,8 @@ groups:
         voltage_mv: 3700
         off_s: 2.0
 
-  # Boot 2 is one group, so `since: group` covers exactly this boot: first the
-  # negative result (nothing from boot 1 on flash), then the positive path.
   - !Group
-    name: "Boot 2 - Nothing From Boot 1 On Flash, Then Held Record Written After Sync"
+    name: "Boot 2 - Nothing From Boot 1 On Flash"
     commands:
       - !DutLogExpect
         name: "DUT Reboots"
@@ -130,31 +135,63 @@ groups:
           and matches({log}, r"slot \d+\s+gnss\s+files=0 bytes=0")
           and matches({log}, r"slot \d+\s+biometric_stats\s+files=0 bytes=0")
 
+  # The rest of boot 2 is one group, so `since: group` and the line counts in
+  # `{log}` cover exactly the cycles of this boot.
+  - !Group
+    name: "Boot 2 - Five Cycles Without Any Time Source, Then The Sync"
+    commands:
       - !DutLogExpect
-        name: "GNSS Times Out Without A Fix Again"
-        validation: 'matches({line}, r"TRIGGER: GNSS timeout \(no fix\)")'
+        name: "Buffer Fills To 8 Records Without A Time Source"
+        since: group
+        timeout_s: 240
+        validation: >-
+          matches({line}, r"Time not synced, holding record \(8 pending\)")
+          and not matches({log}, r"Clock synced from|GNSS fix found")
+
+      - !DutLogExpect
+        name: "Fifth Cycle: LTE Skipped, Two Oldest Records Dropped"
         since: group
         timeout_s: 120
+        validation: >-
+          matches({line}, r"TEST: LTE connection 5/5 skipped")
+          and not matches({log}, r"Clock synced from|GNSS fix found")
+
+      - !BleCentral
+        name: "Print LittleFS Inventory Via BLE F1 Before Any Sync"
+        device: "HALO"
+        service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        scan_timeout_s: 15
+        actions:
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "7777463100007da0"
+              encoding: hex
 
       - !DutLogExpect
-        name: "GNSS Record Held In RAM"
-        validation: 'matches({line}, r"Time not synced, holding record \(1 pending\)")'
+        name: "Nothing On Flash Before The Sync"
         since: group
         timeout_s: 15
-        mark_checkpoint: "held_at"
+        validation: >-
+          matches({line}, r"=== STORAGE PRINT END ===")
+          and matches({log}, r"slot \d+\s+device_health\s+files=0 bytes=0")
+          and matches({log}, r"slot \d+\s+gnss\s+files=0 bytes=0")
+          and matches({log}, r"slot \d+\s+biometric_stats\s+files=0 bytes=0")
+          and not matches({log}, r"Clock synced from")
 
       - !DutLogExpect
-        name: "LTE Syncs The Clock"
+        name: "LTE Syncs The Clock In Cycle 6"
         validation: 'matches({line}, r"Clock synced from network: unix 1\d{9}")'
         since: group
         timeout_s: 240
         mark_checkpoint: "synced_at"
 
       - !DutLogExpect
-        name: "Held Record Written To A Unix-Named GNSS Shard"
-        validation: 'matches({line}, r"Creating file: gnss/gnss_1\d{9}\.csv")'
+        name: "Held Records Written To Unix-Named Shards"
         since: group
         timeout_s: 60
+        validation: >-
+          matches({log}, r"Creating file: gnss/gnss_1\d{9}\.csv")
+          and matches({log}, r"Creating file: device_health/device_health_1\d{9}\.csv")
 
       - !DutLogExpect
         name: "GNSS Shard Uploaded And Deleted"
@@ -164,34 +201,47 @@ groups:
         timeout_s: 240
 
       - !DutLogExpect
-        name: "Cycle Completes"
-        validation: 'matches({line}, r"TRIGGER: Cycle complete, battery [34][0-9]{3} mV")'
+        name: "device_health Shard Uploaded And Deleted"
+        validation: >-
+          matches({log}, r"Uploaded file 'device_health/device_health_1\d{9}\.csv' removed after successful transfer")
+        since: group
+        timeout_s: 60
+
+      # 10 records held in cycles 1-5 and 1 in cycle 6: exactly 3 drops.
+      - !DutLogExpect
+        name: "Cycle Completes After Exactly Three Drops"
         since: group
         timeout_s: 120
+        validation: >-
+          matches({line}, r"TRIGGER: Cycle complete, battery [34][0-9]{3} mV")
+          and matches({log}, r"Clock synced from network")
+          and {log}.count("Time not synced, dropping oldest pending record") == 3
 
   - !Group
-    name: "Validate The Held Record In Firebase"
+    name: "Validate Which Records Survived And Their Times"
     commands:
-      # The record was produced when it was held. `held_at` and `synced_at` are
-      # the times those console lines arrived on the host; the network clock
-      # that stamps the record differs from the host's by ~1-2 s, so allow 3 s.
-      # Stamped at sync time instead, the record would be ~6 s after `held_at`.
+      # cycle_seq restarts at 1 every boot: cycle 1's record was the oldest and
+      # was dropped; 2-5 were held, 6 was written after the sync.
       - !FirebaseExpect
-        name: "No-Fix locations Record Carries The Time It Was Produced"
-        node: locations
-        since: "held_at"
-        timeout_s: 45
-        validation: >-
-          {count} >= 1 and {valid} and {epoch_leaks} == 0
-          and any(r['fix'] == 0 and abs(r['ts_ms'] - {checkpoints}['held_at']) <= 3000
-                  and r['ts_ms'] < {checkpoints}['synced_at'] for r in {records})
-
-      - !FirebaseExpect
-        name: "Boot 2 device_stats Uploaded With Consistent Boot Times"
+        name: "device_stats: Cycles 2-6 Present, Cycle 1 Dropped, Boot Times Consistent"
         node: device_stats
         since: "presync_start"
         timeout_s: 45
-        validation: "{count} >= 1 and {valid} and {boot_times_valid} and {latest_valid} and {epoch_leaks} == 0"
+        validation: >-
+          {cycle_seqs} == [2, 3, 4, 5, 6] and {valid} and {boot_times_valid} and {epoch_leaks} == 0
+
+      # The GNSS records of cycles 3-6, each with the time it was produced:
+      # about 45 s apart, all before the sync. Stamped at flush time they would
+      # share one key.
+      - !FirebaseExpect
+        name: "locations: Four No-Fix Records, Each With Its Own Time Before The Sync"
+        node: locations
+        since: "presync_start"
+        timeout_s: 45
+        validation: >-
+          {count} == 4 and {fix_count} == 0 and {valid} and {epoch_leaks} == 0
+          and {min_gap_s} >= 20
+          and all(r['ts_ms'] < {checkpoints}['synced_at'] for r in {records})
 
   - !Group
     name: "Teardown"
