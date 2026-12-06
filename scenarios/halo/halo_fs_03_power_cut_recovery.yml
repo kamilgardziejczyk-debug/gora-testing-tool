@@ -1,27 +1,30 @@
 ---
-# HALO Regression 03: Mid-Upload Power Cut, Unsent Shard Kept Across The Reset (HALO-172).
+# HALO Regression 03: Power Cuts - Mid-Upload Shard And Mid-Capture Raw .tmp.
 #
-#   python3 main.py -t scenarios/halo/halo_fs_03_mid_upload_power_cut.yml
+#   python3 main.py -t scenarios/halo/halo_fs_03_power_cut_recovery.yml
 #
-# Positive path of HALO-172: a record stored before a reset and uploaded after
-# it keeps the time it was recorded at.
+# Two hard power cuts in one run, three boots:
 #
-# Slot records are stored with Unix ms timestamps, in shards named after the
-# Unix time of their first record (`device_health/device_health_<unix_s>.csv`).
-# Power is cut right after cycle 2 starts uploading its shard. After the reboot
-# the same shard must still be on flash with a 13-digit (Unix ms) timestamp,
-# be uploaded by the next cycle and be deleted only then.
+#   Boot 1: clean wipe, cycle 1 uploads its shard; power is cut right after
+#   cycle 2 starts uploading its device_health shard.
+#   Boot 2: the cut shard survived the boot wipe with its Unix-time cycle 2
+#   record, and the boot cycle uploads that same shard (HALO-172: a record
+#   stored before a reset keeps the time it was recorded at). Then power is
+#   cut ~7 s into the 20 s raw ECG capture, while `ecg_raw.tmp` is open.
+#   Boot 3: boot cleanup removed the partial raw file, and the next capture
+#   uploads 4 intact ~500 B chunks.
 #
 # In Firebase every device_stats record must agree with the boot it was
 # recorded in (`{boot_times_valid}`: `ts - uptime_s` is the same for every
 # record of one `reset_count`, and older boots end before newer ones start).
-# Firmware that converts uptime at upload time with the current boot's offset
-# fails this: its cycle 2 record lands several minutes after the reset.
+#
+# Formerly fs_03 (mid-upload cut) and fs_04 (raw .tmp cut), merged to spend
+# 5 Monitor cycles instead of 6 on LTE data.
 #
 # Requires HALO firmware with Unix-time slot records (Equihealth_App PR #112)
-# and the dev schedule (`CONFIG_APP_FIELD_TEST_SCHEDULE=n`, Monitor 300 s).
-# 2 power cycles, 3 LTE sessions, about 15 minutes.
-name: "HALO FS 03 - Mid-Upload Power Cut & Unsent Shard Recovery"
+# and the dev schedule (`CONFIG_APP_FIELD_TEST_SCHEDULE=n`: Monitor 300 s, raw
+# ECG at uptime 5:00). 3 power cycles, about 19 minutes.
+name: "HALO FS 03 - Power Cuts: Mid-Upload Shard & Mid-Capture Raw .tmp"
 
 dut_log:
   port: "/dev/halo-uart"
@@ -29,7 +32,7 @@ dut_log:
 
 groups:
   - !Group
-    name: "Cycle 1 Clean Boot, Wipe, And Time-Synced Upload"
+    name: "Boot 1 - Clean Wipe And Time-Synced Cycle 1 Upload"
     commands:
       - !FirebaseExpect
         name: "Mark Scenario Start"
@@ -81,7 +84,7 @@ groups:
   # and a backreference can prove that the shard sent after the reset is the
   # one whose upload was cut.
   - !Group
-    name: "Cycle 2 Power Cut Mid-Upload, Reboot, And Resend Of The Same Shard"
+    name: "Cut 1 - Mid-Upload In Cycle 2, Reboot, Resend Of The Same Shard"
     commands:
       - !DutLogExpect
         name: "Cycle 2 Starts Uploading A Unix-Named Shard"
@@ -148,18 +151,97 @@ groups:
         timeout_s: 180
 
   - !Group
-    name: "Verify Recovered Telemetry & Timestamp Integrity In Firebase"
+    name: "Cut 2 - Mid-Write While ecg_raw.tmp Is Open"
+    commands:
+      - !DutLogExpect
+        name: "Raw ECG Capture Triggered"
+        validation: 'matches({line}, r"TRIGGER: Periodic raw ECG sent")'
+        since: group
+        timeout_s: 360
+        wait_after_s: 7
+
+      - !Ppk2
+        name: "Cut Power Mid-Write While ecg_raw.tmp Is Active"
+        action: power_off
+        wait_after_s: 3
+
+  - !Group
+    name: "Boot 3 - Clean Raw Directory, Next Raw ECG Capture Uploaded"
+    commands:
+      - !Ppk2
+        name: "Power On DUT At 3.7 V"
+        action: power_on
+        voltage_mv: 3700
+
+      - !FirebaseExpect
+        name: "Mark Raw Cut Recovery"
+        mark_checkpoint: "raw_recovery"
+
+      - !DutLogExpect
+        name: "LittleFS Mounts Without Corruption"
+        validation: 'matches({line}, r"LittleFS mounted at /lfs")'
+        since: group
+        timeout_s: 20
+
+      - !BleCentral
+        name: "Check Raw ECG Directory Immediately After Boot Wipe"
+        device: "HALO"
+        service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        scan_timeout_s: 15
+        actions:
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "7777463100007da0"
+              encoding: hex
+
+      - !DutLogExpect
+        name: "Orphaned ecg_raw.tmp Was Cleaned On Boot"
+        since: group
+        timeout_s: 15
+        validation: >-
+          matches({line}, r"=== STORAGE PRINT END ===")
+          and matches({log}, r"raw\s+\S*ecg\s+files=0\s+bytes=0")
+
+      - !DutLogExpect
+        name: "Next Periodic Raw ECG Capture Triggered"
+        validation: 'matches({line}, r"TRIGGER: Periodic raw ECG sent")'
+        since: command
+        timeout_s: 360
+
+      - !DutLogExpect
+        name: "Next Monitor Cycle Uploads Raw ECG Batches"
+        validation: 'matches({line}, r"Batch uploaded: [1-9][0-9]* lines \(0 skipped\)")'
+        since: command
+        timeout_s: 420
+
+      - !DutLogExpect
+        name: "Monitor Cycle Completed"
+        validation: 'matches({line}, r"TRIGGER: Cycle complete, battery [34][0-9]{3} mV")'
+        since: command
+        timeout_s: 90
+
+  - !Group
+    name: "Firebase: Timestamp Integrity Across Boots And Intact Raw ECG"
     commands:
       # cycle_seq restarts at 1 every boot, so the only cycle_seq 2 record is
-      # the one cut before the reset. Firebase keys are whole seconds.
+      # the one cut in boot 1. Firebase keys are whole seconds.
       - !FirebaseExpect
         name: "Pre-Reset Record Keeps Its Own Time And Every Boot Is Consistent"
         node: device_stats
         since: "cut_test_start"
         timeout_s: 45
         validation: >-
-          {count} >= 3 and {valid} and {boot_times_valid} and {latest_valid} and {epoch_leaks} == 0
+          {count} >= 4 and {valid} and {boot_times_valid} and {latest_valid} and {epoch_leaks} == 0
           and any(r['cycle_seq'] == 2 and r['ts_ms'] <= {checkpoints}['power_cut'] for r in {records})
+
+      # Only the boot 3 capture counts: a chunk of the cut capture must not
+      # have been uploaded.
+      - !FirebaseExpect
+        name: "Four Intact Base64 Raw ECG Chunks From Boot 3 With Valid 5s Timestamps"
+        node: raw_ecg
+        since: "raw_recovery"
+        timeout_s: 45
+        validation: "{count} == 4 and {valid} and {epoch_leaks} == 0"
 
   - !Group
     name: "Teardown"
