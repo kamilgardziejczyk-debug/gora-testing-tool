@@ -1,0 +1,146 @@
+# HALO with the ECG simulator (hardware/ecg_simulator, docs/ecg-simulator.md) on ECGP/ECGN.
+#
+#   python3 main.py -t scenarios/halo/halo_ecg_simulator.yml
+#
+# Like fs_08 + the raw ECG part of fs_07, but with a known signal on the leads:
+#   - !EcgSim sets the simulator (36 bpm, 1 mV R wave) over USB (/dev/ecg-sim),
+#   - MAX30001 must report leads ON (fs_08 expects them off on a bare bench),
+#   - the BLE S1 ECG stream must publish (segments carry a variable sample count,
+#     so the packet size is not fixed at 108 B as on a bare bench),
+#   - one raw ECG capture must reach Firebase raw_ecg; its content (HR, amplitude)
+#     is checked offline: hardware/ecg_simulator/scope/firebase_ecg_plot.py,
+#   - one biometrics window must reach Firebase with the simulator's heart rate.
+#
+# Requires:
+#   - dev schedule firmware (Monitor cycle every 300 s, raw ECG every 600 s),
+#   - the Kinetica library enabled in the firmware (analyzer.c; it is commented
+#     out since 458376c, and without it no biometrics record is ever made),
+#   - the simulator wired as in docs/ecg-simulator.md, including the ECGcm wire.
+#
+# Biometrics windows are 300 s, aligned to the wall clock and keyed by their end
+# time; Kinetica runs once the clock is synced (first LTE session, 1-4 min after
+# boot, depending on the GNSS timeout). The first window is written 4-8 min after
+# boot and uploaded by the next Monitor cycle, so the run takes 7-15 minutes and
+# two or three LTE sessions.
+name: "HALO ECG Simulator - Leads On, BLE ECG, Raw ECG Upload, Biometrics HR"
+
+dut_log:
+  port: "/dev/halo-uart"
+  baud: 115200
+
+groups:
+  - !Group
+    name: "Simulator, Power Cycle, Sensor Init, Leads On"
+    commands:
+      - !EcgSim
+        name: "Simulator: 36 bpm, 1 mV, No Noise"
+        settings:
+          hr: 36
+          hrv: 0.03
+          amp: 1.0
+          noise: 0
+          hum: 0
+          wander: 0
+          inv: false
+          on: true
+        validation: "{status}['on'] and {status}['hr'] == 36 and {status}['amp'] == 1.0"
+
+      - !FirebaseExpect
+        name: "Mark Test Start Checkpoint"
+        mark_checkpoint: "ecgsim_start"
+
+      - !Ppk2
+        name: "Power Cycle DUT At 3.7 V"
+        action: power_cycle
+        voltage_mv: 3700
+        off_s: 2.0
+
+      - !DutLogExpect
+        name: "MAX30001 Configuration Verified"
+        validation: 'matches({line}, r"MAX30001 configuration verified")'
+        since: group
+        timeout_s: 20
+
+      - !DutLogExpect
+        name: "MAX30001 Reports Leads On (Simulator Attached)"
+        validation: 'matches({line}, r"MAX30001 leads on \(ecg_dc=0 bioz=0\)")'
+        since: group
+        timeout_s: 30
+
+  - !Group
+    name: "BLE S1 ECG Stream"
+    commands:
+      - !BleCentral
+        name: "C1 Starts S1 ECG Stream, C2 Stops It"
+        device: "HALO"
+        service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        scan_timeout_s: 15
+        actions:
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "77774331000013f7"
+              encoding: hex
+          - notify:
+              uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+              validation: '{value}.startswith("77775331") and {size} >= 20'
+              timeout_s: 10
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "777743320000fc93"
+              encoding: hex
+
+  - !Group
+    name: "Raw ECG Capture And Upload"
+    commands:
+      - !DutLogExpect
+        name: "Raw ECG Capture Finished"
+        validation: 'matches({line}, r"ecg_raw_path: Raw ECG data write finished")'
+        since: group
+        timeout_s: 360
+
+      - !DutLogExpect
+        name: "Raw ECG Chunks Parsed For Upload"
+        validation: 'matches({line}, r"ecg_raw: Parsed CSV")'
+        since: command
+        timeout_s: 180
+
+      - !DutLogExpect
+        name: "Monitor Cycle Completed"
+        validation: 'matches({line}, r"TRIGGER: Cycle complete, battery [34][0-9]{3} mV")'
+        since: command
+        timeout_s: 180
+
+  - !Group
+    name: "Firebase: Raw ECG"
+    commands:
+      - !FirebaseExpect
+        name: "Raw ECG ~500B Base64 Chunks & 5s Duration Timestamps"
+        node: raw_ecg
+        since: "ecgsim_start"
+        timeout_s: 60
+        validation: "{count} >= 4 and {valid} and {epoch_leaks} == 0"
+
+  - !Group
+    name: "Biometrics Window And Upload"
+    commands:
+      # A window left on flash by an earlier run is uploaded by the first LTE
+      # session after boot, so the upload log line can be stale. Firebase is the
+      # check: only windows that end after the start checkpoint count.
+      - !DutLogExpect
+        name: "Kinetica Wrote A Biometrics Window"
+        validation: 'matches({line}, r"Creating file: biometric_stats/biometric_stats_[0-9]+\.csv")'
+        timeout_s: 660
+
+      - !FirebaseExpect
+        name: "Biometrics: HR Matches Simulator (33-39 bpm), Leads On"
+        node: biometrics
+        since: "ecgsim_start"
+        timeout_s: 600
+        validation: "{count} >= 1 and {valid} and {epoch_leaks} == 0 and all(33 <= r['hr'] <= 39 and r['hr_valid_ratio'] >= 0.8 and r['lead_state'] == 1 for r in {records})"
+
+  - !Group
+    name: "Teardown"
+    commands:
+      - !Ppk2
+        name: "Power Off DUT"
+        action: power_off

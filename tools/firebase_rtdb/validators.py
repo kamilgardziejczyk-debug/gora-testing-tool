@@ -37,6 +37,28 @@ DEVICE_STATS_FIELDS: tuple[str, ...] = (
     "sim_state", "modem_event",
 )
 
+# `biometrics` data array, as written by the firmware (cloud_at.c,
+# biometrics_stats_csv_to_telemetry). Triples are window mean/min/max.
+BIOMETRICS_FIELDS: tuple[str, ...] = (
+    "schema", "window_s",
+    "hr", "hr_min", "hr_max", "hr_valid_ratio",
+    "ecg_quality", "ecg_quality_min", "ecg_quality_max",
+    "resp_rate", "resp_rate_min", "resp_rate_max",
+    "resp_conf", "resp_conf_min", "resp_conf_max",
+    "calories", "calories_min", "calories_max",
+    "speed", "speed_min", "speed_max",
+    "pitch", "pitch_min", "pitch_max",
+    "roll", "roll_min", "roll_max",
+    "accel_mag", "accel_mag_min", "accel_mag_max",
+    "accel_x", "accel_x_min", "accel_x_max",
+    "accel_y", "accel_y_min", "accel_y_max",
+    "accel_z", "accel_z_min", "accel_z_max",
+    "skin_temp_c", "transitions", "lead_state",
+    "hr_scg", "hr_scg_min", "hr_scg_max",
+    "hr_scg_conf", "hr_scg_conf_min", "hr_scg_conf_max",
+    "hr_scg_rms_mg", "hrv_rmssd_ms", "hrv_valid_ratio",
+)
+
 RAW_SPECS: dict[str, tuple[int, int, int, int]] = {
     "raw_ecg": (440, 560, 3500, 6500),
     "raw_imu": (440, 560, 3500, 6500),
@@ -379,7 +401,7 @@ def _dispatch_payload_checks(
 
 
 def named_records(node: str, records: list[TimelineRecord]) -> list[dict[str, Any]]:
-    """Return `device_stats`/`locations` records as dicts with named fields.
+    """Return `device_stats`/`locations`/`biometrics` records as dicts with named fields.
 
     Every dict carries `ts_ms`. Other nodes return an empty list: their payloads
     are raw sensor chunks with nothing to assert on field by field."""
@@ -391,6 +413,11 @@ def named_records(node: str, records: list[TimelineRecord]) -> list[dict[str, An
             if not isinstance(data, list):
                 continue
             row: dict[str, Any] = dict(zip(DEVICE_STATS_FIELDS, data))
+        elif node == "biometrics":
+            data = payload.get("data")
+            if not isinstance(data, list):
+                continue
+            row = dict(zip(BIOMETRICS_FIELDS, data))
         elif node == "locations":
             row = dict(payload)
         else:

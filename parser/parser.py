@@ -16,6 +16,7 @@ from wrappers import (
     DutLogExpectWrapper,
     DutLogSendWrapper,
     DutStorageWrapper,
+    EcgSimWrapper,
     ExecuteCommandWrapper,
     FirebaseExpectWrapper,
     MqttDisconnectWrapper,
@@ -54,6 +55,7 @@ WRAPPER_BY_TAG = {
     "DutStorage": DutStorageWrapper,
     "FirebaseExpect": FirebaseExpectWrapper,
     "Ppk2": Ppk2Wrapper,
+    "EcgSim": EcgSimWrapper,
 }
 
 

@@ -507,6 +507,16 @@ ssh <target> docker logs --tail 50 gora-node
     "Administration: Read and write", then redeploy.
 
 ---
+### Bench hardware: ECG simulator (HALO)
+
+[`hardware/ecg_simulator/`](hardware/ecg_simulator/) holds a Raspberry Pi Pico + AD5693R DAC
+ECG simulator that feeds a ~1 mV synthetic horse ECG into the HALO MAX30001 inputs, so the
+ECG path can be tested without electrodes. It includes the MicroPython firmware with a serial
+command interface (HR, HRV, amplitude, polarity, noise, mains hum, baseline wander), the
+breadboard wiring schematic, a single-layer SMD base board, and scope/Firebase check scripts.
+Scenarios drive it with [`!EcgSim`](#ecgsim). See [`docs/ecg-simulator.md`](docs/ecg-simulator.md).
+
+---
 
 ## 2. Running Scenarios
 
@@ -728,7 +738,7 @@ scoped `since: group`. Not yet run on the bench.
 Scenarios live in one folder per product, and `-t` takes the path to the file:
 
 *   `scenarios/propadz/`: Propadz scenarios (tracker, HRV, longevity, card, power).
-*   `scenarios/halo/`: Equihealth HALO (nRF52840 + nRF9151) regression scenarios, powered by a PPK2 and checked against Firebase. What needs body sensors is kept apart from what does not, so a bench without ECG electrodes still gets a clean verdict on the rest: boot and storage (`halo_fs_01_boot_storage.yml`) vs sensor init and BLE sensor streams (`halo_fs_08_ble_sensor_streams.yml`), and the CSV telemetry upload (`halo_fs_02_csv_telemetry.yml`: device_stats, locations, firmware) vs the sensor data upload (`halo_fs_07_sensor_data.yml`: raw IMU/ECG/BioZ, biometrics). Record timestamps across resets (HALO-172, firmware that stores slot records with Unix time) are covered by `halo_fs_03_mid_upload_power_cut.yml` (a shard cut mid-upload is resent after the reset with its own time), `halo_fs_05_offline_backlog_rotation.yml` (records of two offline boots, clock set from GNSS only) and `halo_fs_09_presync_records.yml` (a record produced before any time source is lost on a reset, and written with its own time once LTE syncs; needs a no-GNSS-fix test build, see the file header) and `halo_fs_10_presync_buffer_overflow.yml` (more than 8 records before the sync: the oldest are dropped, the rest keep their own time; needs a test build with `scenarios/halo/firmware_patches/halo_test_skip_lte_cycles.patch`).
+*   `scenarios/halo/`: Equihealth HALO (nRF52840 + nRF9151) regression scenarios, powered by a PPK2 and checked against Firebase. What needs body sensors is kept apart from what does not, so a bench without ECG electrodes still gets a clean verdict on the rest: boot and storage (`halo_fs_01_boot_storage.yml`) vs sensor init and BLE sensor streams (`halo_fs_08_ble_sensor_streams.yml`), and the CSV telemetry upload (`halo_fs_02_csv_telemetry.yml`: device_stats, locations, firmware) vs the sensor data upload (`halo_fs_07_sensor_data.yml`: raw IMU/ECG/BioZ, biometrics). Record timestamps across resets (HALO-172, firmware that stores slot records with Unix time) are covered by `halo_fs_03_mid_upload_power_cut.yml` (a shard cut mid-upload is resent after the reset with its own time), `halo_fs_05_offline_backlog_rotation.yml` (records of two offline boots, clock set from GNSS only) and `halo_fs_09_presync_records.yml` (a record produced before any time source is lost on a reset, and written with its own time once LTE syncs; needs a no-GNSS-fix test build, see the file header) and `halo_fs_10_presync_buffer_overflow.yml` (more than 8 records before the sync: the oldest are dropped, the rest keep their own time; needs a test build with `scenarios/halo/firmware_patches/halo_test_skip_lte_cycles.patch`). `halo_ecg_simulator.yml` runs with the ECG simulator on the leads: leads on, BLE ECG stream, raw ECG upload, and a biometrics window whose HR must match the simulator (needs firmware with the Kinetica library enabled).
 
 ```bash
 python3 main.py -t scenarios/halo/halo_fs_01_boot_storage.yml
@@ -897,7 +907,7 @@ Polls a Firebase Realtime Database for the telemetry a HALO device uploaded, and
 *   `validation`: (Required with `node`) Variables: `{count}`, `{valid}`, `{payload_valid}`, `{timestamps_valid}`, `{latest_valid}`, `{seq_contiguous}`, `{epoch_leaks}`, `{fix_count}`, `{boot_times_valid}`, `{cycle_seqs}`, `{min_gap_s}`, `{max_gap_s}`, `{max_skew_s}`, `{errors}`, `{records}`, `{checkpoints}`.
 *   `{boot_times_valid}`: `device_stats` only (always true for other nodes). Each record carries `reset_count` and `uptime_s`, so `ts - uptime_s` is the Unix time its boot started. It must be the same (within 10 s) for all records of one boot, and a boot's records must predate the start of the next boot. A record stored before a reset and converted to Unix time with the next boot's offset breaks this. Failures are also part of `{timestamps_valid}` and `{valid}`, with details in `{errors}`.
 *   `{checkpoints}`: the host time in epoch ms of `run` and of every `mark_checkpoint` so far, e.g. `any(r['ts_ms'] <= {checkpoints}['power_cut'] for r in {records})`.
-*   `{records}`: the `device_stats` and `locations` records as dicts with named fields (empty for other nodes), so a scenario can check their content, e.g. `all(r['reg_status'] in (1, 5) for r in {records})`. `device_stats` field names are in `DEVICE_STATS_FIELDS` (`tools/firebase_rtdb/validators.py`); modem values are raw AT indices.
+*   `{records}`: the `device_stats`, `locations` and `biometrics` records as dicts with named fields (empty for other nodes), so a scenario can check their content, e.g. `all(r['reg_status'] in (1, 5) for r in {records})` or `all(33 <= r['hr'] <= 39 for r in {records})`. Field names are in `DEVICE_STATS_FIELDS` and `BIOMETRICS_FIELDS` (`tools/firebase_rtdb/validators.py`); modem values are raw AT indices.
 
 ```yaml
 - !FirebaseExpect
@@ -913,6 +923,22 @@ Polls a Firebase Realtime Database for the telemetry a HALO device uploaded, and
 
 *   `device_stats` checks only array indices 0-31, which the firmware keeps stable; newer firmware appends fields (40 in HALO 0.7.0) under the same schema version.
 *   The HALO database is read without authentication today. Once its rules are locked down, this tag needs a token.
+
+### `!EcgSim`
+Sets the Pico ECG simulator ([`docs/ecg-simulator.md`](docs/ecg-simulator.md)) over its USB serial port and checks the config it reports back. The Pico keeps generating after the command returns, so one `!EcgSim` at the start of a scenario sets the signal for the whole run.
+
+*   `settings`: (Optional) Any of `hr` (bpm), `hrv` (RR std as a fraction of RR), `amp` (R wave, mV), `noise`, `hum`, `wander` (µV), `inv` and `on` (true/false). Unknown names and bad values fail when the scenario loads.
+*   `port`: (Optional) Serial port. Default `$ECG_SIM_PORT`, else `/dev/ecg-sim`.
+*   `validation`: (Optional) Variable: `{status}`, the simulator config as a dict.
+
+At least one of `settings` and `validation` is required.
+
+```yaml
+- !EcgSim
+  name: "Simulator: 36 bpm, 1 mV"
+  settings: {hr: 36, hrv: 0.03, amp: 1.0, noise: 0, inv: false, on: true}
+  validation: "{status}['on'] and {status}['hr'] == 36"
+```
 
 ### `!UsbSwitch`
 Switches power on one port of a UUGear MEGA4 USB hub, cutting VBUS to whatever is plugged into it — a hard power cycle of the device, not a soft reset. Wraps `tools/usb_hub` — see [its README](tools/usb_hub/README.md) for the `uhubctl`/udev setup, the Docker passthrough, and the standalone CLI/REPL.
