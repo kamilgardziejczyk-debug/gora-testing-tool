@@ -102,13 +102,15 @@ groups:
         name: "Raw ECG Chunks Parsed For Upload"
         validation: 'matches({line}, r"ecg_raw: Parsed CSV")'
         since: command
-        timeout_s: 180
+        # Upload waits for the Monitor cycle's GNSS search: a real fix can take
+        # 2.5 min (TTFF), a timeout ~3.5 min, then LTE attach.
+        timeout_s: 360
 
       - !DutLogExpect
         name: "Monitor Cycle Completed"
         validation: 'matches({line}, r"TRIGGER: Cycle complete, battery [34][0-9]{3} mV")'
         since: command
-        timeout_s: 180
+        timeout_s: 240
 
   - !Group
     name: "Firebase: Raw ECG"
