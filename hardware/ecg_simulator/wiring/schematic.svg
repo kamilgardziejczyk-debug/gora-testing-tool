@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1240" height="760" viewBox="0 0 1240 760">
 <rect width="1240" height="760" fill="white"/>
 <text x="30" y="40" font-family="DejaVu Sans, sans-serif" font-size="22" fill="#222" text-anchor="start" font-weight="bold" font-style="normal">ECG simulator: Raspberry Pi Pico + Adafruit AD5693R + front-end</text>
-<text x="30" y="64" font-family="DejaVu Sans, sans-serif" font-size="14" fill="#555" text-anchor="start" font-weight="normal" font-style="normal">Wyjście ~1 mV ECG na ECGP/ECGN MAX30001. Masa symulatora NIE jest łączona z masą urządzenia.</text>
+<text x="30" y="64" font-family="DejaVu Sans, sans-serif" font-size="14" fill="#555" text-anchor="start" font-weight="normal" font-style="normal">Wyjście ~1 mV ECG na ECGP/ECGN MAX30001 (HALO v2). Poziom wspólny daje HALO: przewód ECGcm (E3) do węzła N, bez C2.</text>
 <rect x="40" y="110" width="170" height="290" rx="6" fill="#f4f6f8" stroke="#222" stroke-width="2"/>
 <text x="125" y="140" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#222" text-anchor="middle" font-weight="bold" font-style="normal">Raspberry Pi</text>
 <text x="125" y="160" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#222" text-anchor="middle" font-weight="bold" font-style="normal">Pico / Pico 2</text>
@@ -43,8 +43,8 @@
 <text x="285" y="333" font-family="DejaVu Sans, sans-serif" font-size="11" fill="#e6b800" text-anchor="middle" font-weight="normal" font-style="normal">żółty</text>
 <text x="285" y="385" font-family="DejaVu Sans, sans-serif" font-size="12" fill="#444" text-anchor="middle" font-weight="bold" font-style="normal">kabel STEMMA QT</text>
 <text x="285" y="101" font-family="DejaVu Sans, sans-serif" font-size="11" fill="#555" text-anchor="middle" font-weight="normal" font-style="normal">I²C pull-up 10 kΩ już na module</text>
-<rect x="560" y="110" width="480" height="340" rx="6" fill="none" stroke="#8a8a8a" stroke-width="1.5" stroke-dasharray="8,6"/>
-<text x="800" y="440" font-family="DejaVu Sans, sans-serif" font-size="12" fill="#666" text-anchor="middle" font-weight="normal" font-style="italic">front-end: sprzężenie AC + dzielnik 1001:1 (pływający)</text>
+<rect x="560" y="110" width="480" height="362" rx="6" fill="none" stroke="#8a8a8a" stroke-width="1.5" stroke-dasharray="8,6"/>
+<text x="800" y="462" font-family="DejaVu Sans, sans-serif" font-size="12" fill="#666" text-anchor="middle" font-weight="normal" font-style="italic">front-end: sprzężenie AC + dzielnik 1001:1, poziom wspólny z ECGcm</text>
 <circle cx="530" cy="200" r="4.5" fill="#222"/>
 <line x1="530" y1="200" x2="560" y2="200" stroke="#222" stroke-width="2.2" stroke-linecap="round"/>
 <line x1="560" y1="200" x2="575.0" y2="200" stroke="#222" stroke-width="2.2" stroke-linecap="round"/>
@@ -83,19 +83,13 @@
 <text x="836" y="281.0" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#222" text-anchor="start" font-weight="bold" font-style="normal">R2</text>
 <text x="836" y="299.0" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#222" text-anchor="start" font-weight="normal" font-style="normal">1 kΩ</text>
 <circle cx="820" cy="370" r="4.5" fill="#222"/>
-<text x="820" y="396" font-family="DejaVu Sans, sans-serif" font-size="14" fill="#b03030" text-anchor="middle" font-weight="bold" font-style="normal">N</text>
-<line x1="700" y1="370" x2="760" y2="370" stroke="#222" stroke-width="2.2" stroke-linecap="round"/>
-<line x1="760" y1="370" x2="785.0" y2="370" stroke="#222" stroke-width="2.2" stroke-linecap="round"/>
-<line x1="795.0" y1="370" x2="820" y2="370" stroke="#222" stroke-width="2.2" stroke-linecap="round"/>
-<line x1="785.0" y1="356" x2="785.0" y2="384" stroke="#222" stroke-width="3" stroke-linecap="round"/>
-<line x1="795.0" y1="356" x2="795.0" y2="384" stroke="#222" stroke-width="3" stroke-linecap="round"/>
-<text x="790.0" y="402" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#222" text-anchor="middle" font-weight="bold" font-style="normal">C2</text>
-<text x="790.0" y="418" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#222" text-anchor="middle" font-weight="normal" font-style="normal">1 µF</text>
-<line x1="700" y1="370" x2="700" y2="390" stroke="#222" stroke-width="2.2" stroke-linecap="round"/>
-<line x1="700" y1="390" x2="700" y2="398" stroke="#222" stroke-width="2.2" stroke-linecap="round"/>
-<line x1="687" y1="398" x2="713" y2="398" stroke="#222" stroke-width="2.5" stroke-linecap="round"/>
-<line x1="692" y1="403" x2="708" y2="403" stroke="#222" stroke-width="2.5" stroke-linecap="round"/>
-<line x1="697" y1="408" x2="703" y2="408" stroke="#222" stroke-width="2.5" stroke-linecap="round"/>
+<text x="806" y="394" font-family="DejaVu Sans, sans-serif" font-size="14" fill="#b03030" text-anchor="middle" font-weight="bold" font-style="normal">N</text>
+<text x="745" y="375" font-family="DejaVu Sans, sans-serif" font-size="12" fill="#b03030" text-anchor="middle" font-weight="bold" font-style="normal">C2: nie montować</text>
+<text x="745" y="391" font-family="DejaVu Sans, sans-serif" font-size="11" fill="#b03030" text-anchor="middle" font-weight="normal" font-style="normal">(HALO v2)</text>
+<line x1="820" y1="370" x2="820" y2="412" stroke="#2e8b57" stroke-width="3" stroke-linecap="round"/>
+<line x1="820" y1="412" x2="1060" y2="412" stroke="#2e8b57" stroke-width="3" stroke-linecap="round"/>
+<text x="835" y="430" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#2e8b57" text-anchor="start" font-weight="bold" font-style="normal">ECGcm (E3)</text>
+<text x="835" y="446" font-family="DejaVu Sans, sans-serif" font-size="11" fill="#2e8b57" text-anchor="start" font-weight="normal" font-style="normal">przewód lutowany do węzła N</text>
 <line x1="820" y1="200" x2="850" y2="200" stroke="#222" stroke-width="2.2" stroke-linecap="round"/>
 <circle cx="850" cy="200" r="4.5" fill="#222"/>
 <circle cx="960" cy="200" r="4.5" fill="#222"/>
@@ -124,29 +118,33 @@
 <line x1="910.0" y1="303" x2="910.0" y2="327" stroke="#222" stroke-width="3" stroke-linecap="round"/>
 <line x1="900.0" y1="315" x2="900.0" y2="315" stroke="#222" stroke-width="2.2" stroke-linecap="round"/>
 <text x="968" y="320" font-family="DejaVu Sans, sans-serif" font-size="12" fill="#222" text-anchor="start" font-weight="normal" font-style="normal">C4 47 nF</text>
-<text x="905" y="140" font-family="DejaVu Sans, sans-serif" font-size="12" fill="#666" text-anchor="middle" font-weight="normal" font-style="italic">model elektrody (opcjonalny,</text>
-<text x="905" y="156" font-family="DejaVu Sans, sans-serif" font-size="12" fill="#666" text-anchor="middle" font-weight="normal" font-style="italic">można zastąpić drutem)</text>
+<text x="905" y="140" font-family="DejaVu Sans, sans-serif" font-size="12" fill="#666" text-anchor="middle" font-weight="normal" font-style="italic">model elektrody (wymagany z HALO:</text>
+<text x="905" y="156" font-family="DejaVu Sans, sans-serif" font-size="12" fill="#666" text-anchor="middle" font-weight="normal" font-style="italic">C3/C4 przenoszą prąd BioZ 8 kHz)</text>
 <line x1="960" y1="200" x2="1060" y2="200" stroke="#b03030" stroke-width="3" stroke-linecap="round"/>
 <line x1="960" y1="370" x2="1060" y2="370" stroke="#2a6fb0" stroke-width="3" stroke-linecap="round"/>
 <text x="1010" y="192" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#b03030" text-anchor="middle" font-weight="bold" font-style="normal">ECGP</text>
 <text x="1010" y="362" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#2a6fb0" text-anchor="middle" font-weight="bold" font-style="normal">ECGN</text>
-<rect x="1060" y="110" width="150" height="310" rx="6" fill="#fbf3ee" stroke="#222" stroke-width="2"/>
+<rect x="1060" y="110" width="150" height="330" rx="6" fill="#fbf3ee" stroke="#222" stroke-width="2"/>
 <text x="1135" y="138" font-family="DejaVu Sans, sans-serif" font-size="15" fill="#222" text-anchor="middle" font-weight="bold" font-style="normal">Equihealth</text>
-<text x="1135" y="156" font-family="DejaVu Sans, sans-serif" font-size="15" fill="#222" text-anchor="middle" font-weight="bold" font-style="normal">MAX30001</text>
+<text x="1135" y="156" font-family="DejaVu Sans, sans-serif" font-size="15" fill="#222" text-anchor="middle" font-weight="bold" font-style="normal">HALO v2</text>
+<text x="1135" y="174" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#222" text-anchor="middle" font-weight="normal" font-style="normal">MAX30001</text>
 <circle cx="1060" cy="200" r="4.5" fill="#222"/>
 <circle cx="1060" cy="370" r="4.5" fill="#222"/>
 <text x="1070" y="205" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#222" text-anchor="start" font-weight="normal" font-style="normal">ECGP</text>
 <text x="1070" y="375" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#222" text-anchor="start" font-weight="normal" font-style="normal">ECGN</text>
-<text x="1135" y="270" font-family="DejaVu Sans, sans-serif" font-size="11" fill="#555" text-anchor="middle" font-weight="normal" font-style="normal">zasilanie: PPK2</text>
-<text x="1135" y="286" font-family="DejaVu Sans, sans-serif" font-size="11" fill="#b03030" text-anchor="middle" font-weight="bold" font-style="normal">brak połączenia GND</text>
-<text x="1135" y="302" font-family="DejaVu Sans, sans-serif" font-size="11" fill="#b03030" text-anchor="middle" font-weight="bold" font-style="normal">z symulatorem</text>
-<text x="40" y="485" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#222" text-anchor="start" font-weight="bold" font-style="normal">Uwagi</text>
-<text x="40" y="515" font-family="DejaVu Sans, sans-serif" font-size="13.5" fill="#222" text-anchor="start" font-weight="normal" font-style="normal">1. Minimum do działania: C1, R1, R2, C2. R5/C5 tylko wygładzają schodki DAC (można pominąć: + prosto do C1).</text>
-<text x="40" y="541" font-family="DejaVu Sans, sans-serif" font-size="13.5" fill="#222" text-anchor="start" font-weight="normal" font-style="normal">2. R3∥C3 i R4∥C4 = model elektrody (realistyczna impedancja). Bez nich: zwykły drut od P do ECGP i od N do ECGN.</text>
-<text x="40" y="567" font-family="DejaVu Sans, sans-serif" font-size="13.5" fill="#222" text-anchor="start" font-weight="normal" font-style="normal">3. C1, C2: ceramiczne 1 µF (Y5V/X7R), niespolaryzowane. Z R1 = 1 MΩ dolna granica ~0,3 Hz. Odcinają DC, poziom wspólny ustawia RBIAS.</text>
-<text x="40" y="593" font-family="DejaVu Sans, sans-serif" font-size="13.5" fill="#222" text-anchor="start" font-weight="normal" font-style="normal">4. R1/R2 = 1001:1. 1 V na wyjściu DAC daje ~1 mV między ECGP a ECGN. Linia bazowa to środek zakresu DAC (1,25 V).</text>
-<text x="40" y="619" font-family="DejaVu Sans, sans-serif" font-size="13.5" fill="#222" text-anchor="start" font-weight="normal" font-style="normal">5. Test odłączenia elektrody (lead-off): wyjmij przewód ECGP albo ECGN z urządzenia.</text>
-<text x="40" y="645" font-family="DejaVu Sans, sans-serif" font-size="13.5" fill="#222" text-anchor="start" font-weight="normal" font-style="normal">6. Rezystory 1% wystarczą (tolerancja wpływa tylko na amplitudę). Na płytce stykowej trzymaj przewody ECGP/ECGN krótkie i skręcone.</text>
-<text x="40" y="700" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#333" text-anchor="start" font-weight="bold" font-style="normal">Lista: R1 1 MΩ · R2 1 kΩ · C1, C2 1 µF ceramiczne · opcjonalnie R5 1 kΩ, C5 1 µF, R3, R4 51 kΩ, C3, C4 47 nF</text>
-<text x="40" y="724" font-family="DejaVu Sans, sans-serif" font-size="12" fill="#555" text-anchor="start" font-weight="normal" font-style="normal">Firmware: hardware/ecg_simulator/pico/main.py (OUTPUT="dac", I2C0 GP4/GP5, adres 0x4C)</text>
+<circle cx="1060" cy="412" r="4.5" fill="#222"/>
+<text x="1070" y="417" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#222" text-anchor="start" font-weight="normal" font-style="normal">ECGcm</text>
+<text x="1070" y="432" font-family="DejaVu Sans, sans-serif" font-size="10" fill="#555" text-anchor="start" font-weight="normal" font-style="normal">R33 10k→VCM</text>
+<text x="1135" y="262" font-family="DejaVu Sans, sans-serif" font-size="11" fill="#555" text-anchor="middle" font-weight="normal" font-style="normal">zasilanie: PPK2</text>
+<text x="1135" y="278" font-family="DejaVu Sans, sans-serif" font-size="11" fill="#555" text-anchor="middle" font-weight="normal" font-style="normal">GND wspólna z Pico</text>
+<text x="1135" y="294" font-family="DejaVu Sans, sans-serif" font-size="11" fill="#555" text-anchor="middle" font-weight="normal" font-style="normal">(oba na USB rpi4)</text>
+<text x="40" y="500" font-family="DejaVu Sans, sans-serif" font-size="16" fill="#222" text-anchor="start" font-weight="bold" font-style="normal">Uwagi</text>
+<text x="40" y="528" font-family="DejaVu Sans, sans-serif" font-size="13.5" fill="#222" text-anchor="start" font-weight="normal" font-style="normal">1. HALO v2: C1, R1, R2, R3∥C3, R4∥C4 + przewód ECGcm (E3) do węzła N. C2 nie montować. R5/C5 tylko wygładzają schodki DAC.</text>
+<text x="40" y="554" font-family="DejaVu Sans, sans-serif" font-size="13.5" fill="#222" text-anchor="start" font-weight="normal" font-style="normal">2. R3∥C3 i R4∥C4 są wymagane: C3/C4 przenoszą prąd BioZ 48 µA 8 kHz. Otwarty C4 = ~2 V pp na N, lead-off i BOVER.</text>
+<text x="40" y="580" font-family="DejaVu Sans, sans-serif" font-size="13.5" fill="#222" text-anchor="start" font-weight="normal" font-style="normal">3. ECGcm trzyma ECGP/ECGN na ~0,6 V (okno lead-off VMID ± 300 mV). Zmierzone: N 598 mV, P 604 mV, ECGcm 646 mV.</text>
+<text x="40" y="606" font-family="DejaVu Sans, sans-serif" font-size="13.5" fill="#222" text-anchor="start" font-weight="normal" font-style="normal">4. R1/R2 = 1001:1. 1 V na wyjściu DAC daje ~1 mV między ECGP a ECGN. Linia bazowa to środek zakresu DAC (1,25 V).</text>
+<text x="40" y="632" font-family="DejaVu Sans, sans-serif" font-size="13.5" fill="#222" text-anchor="start" font-weight="normal" font-style="normal">5. Lead-off: wyjmij przewód ECGP albo ECGN. Luźny styk na N spada poniżej ~537 mV i HALO zgłasza leads on/off na przemian.</text>
+<text x="40" y="658" font-family="DejaVu Sans, sans-serif" font-size="13.5" fill="#222" text-anchor="start" font-weight="normal" font-style="normal">6. Rezystory 1% wystarczą (tolerancja wpływa tylko na amplitudę). Na płytce stykowej trzymaj przewody ECGP/ECGN krótkie i skręcone.</text>
+<text x="40" y="712" font-family="DejaVu Sans, sans-serif" font-size="13" fill="#333" text-anchor="start" font-weight="bold" font-style="normal">Lista: R1 1 MΩ · R2 1 kΩ · C1 1 µF ceramiczny · R3, R4 51 kΩ · C3, C4 47 nF · opcjonalnie R5 1 kΩ, C5 1 µF · C2 nie montować</text>
+<text x="40" y="736" font-family="DejaVu Sans, sans-serif" font-size="12" fill="#555" text-anchor="start" font-weight="normal" font-style="normal">Firmware: hardware/ecg_simulator/pico/main.py (OUTPUT="dac", I2C0 GP4/GP5, adres 0x4C)</text>
 </svg>

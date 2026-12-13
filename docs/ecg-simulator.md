@@ -58,7 +58,9 @@ DAC + --[R5 1k]--+--||C1 1uF--[R1 1M]--+--[R3 51k || C3 47nF]-- ECGP
               [C5 1uF]                 |
 GND -------------+                  [R2 1k]
                                        |
-GND ------------------||C2 1uF---------+--[R4 51k || C4 47nF]-- ECGN
+                    (C2 not fitted)    N--[R4 51k || C4 47nF]-- ECGN
+                                       |
+                                       +------------------------ ECGcm (HALO E3)
 ```
 
 *   **Divider 1001:1** (R1/R2). The DAC swings volts, the ECG is millivolts: 1 V at the DAC
@@ -83,7 +85,14 @@ GND ------------------||C2 1uF---------+--[R4 51k || C4 47nF]-- ECGN
     itself still looks fine on a scope. So R3/R4/C3/C4 are required on HALO, not optional.
     This happened on the bench on 2026-12-12: C4 was open, ECGN swung −0.25…+1.5 V at
     8.2 kHz, and HALO reported leads off until C4 was fixed.
-*   The drawing in `wiring/` still shows the floating variant (C2 to GND, no ECGcm wire).
+*   The drawing in `wiring/` shows this HALO v2 wiring. The PCB in `pcb/` still has the C2
+    footprint (N to GND): leave it empty on HALO v2 and solder the ECGcm wire to N.
+*   **A loose N wire looks like this.** ECGN drops to 0 V, or wanders between 350 and 580 mV,
+    while ECGP (~604 mV) and ECGcm (~646 mV) stay put. The lower lead-off limit is
+    VMID − 300 mV ≈ 537 mV, so HALO flaps between leads on and off. This happened twice on
+    2026-12-13. Check the three levels on a scope before a long run.
+*   **Keep the scope off during GNSS tests.** A powered scope lying next to HALO blocked
+    every GNSS fix on 2026-12-12/13. With the scope off on the evening of 2026-12-12, fixes came in 8–15 s.
 *   **Why ceramic caps.** With 100 MΩ bias resistors, 10 nA of capacitor leakage shifts
     the inputs by ~1 V. Electrolytics leak far more than that, and they are polarised.
 *   **High-pass corner.** C1 (and C2 when fitted) with R1+R2 (~1 MΩ) give

@@ -91,7 +91,7 @@ def gnd(x, y):
 # ------------------------------------------------------------------ title
 add(f'<rect width="{W}" height="{H}" fill="white"/>')
 text(30, 40, "ECG simulator: Raspberry Pi Pico + Adafruit AD5693R + front-end", 22, anchor="start", weight="bold")
-text(30, 64, "Wyjście ~1 mV ECG na ECGP/ECGN MAX30001. Masa symulatora NIE jest łączona z masą urządzenia.",
+text(30, 64, "Wyjście ~1 mV ECG na ECGP/ECGN MAX30001 (HALO v2). Poziom wspólny daje HALO: przewód ECGcm (E3) do węzła N, bez C2.",
      14, anchor="start", color="#555")
 
 # ------------------------------------------------------------------ Pico
@@ -127,8 +127,8 @@ text(285, 385, "kabel STEMMA QT", 12, weight="bold", color="#444")
 text(285, 101, "I²C pull-up 10 kΩ już na module", 11, color="#555")
 
 # ------------------------------------------------------------------ front-end
-box(560, 110, 480, 340, fill="none", stroke="#8a8a8a", dash="8,6", sw=1.5)
-text(800, 440, "front-end: sprzężenie AC + dzielnik 1001:1 (pływający)", 12, color="#666", style="italic")
+box(560, 110, 480, 362, fill="none", stroke="#8a8a8a", dash="8,6", sw=1.5)
+text(800, 462, "front-end: sprzężenie AC + dzielnik 1001:1, poziom wspólny z ECGcm", 12, color="#666", style="italic")
 
 Y_P, Y_N = 200, 370
 dot(530, Y_P)
@@ -147,12 +147,16 @@ text(820, Y_P - 14, "P", 14, weight="bold", color="#b03030")
 # R2 P->N
 res_v(820, Y_P, Y_N, "R2", "1 kΩ")
 dot(820, Y_N)
-text(820, Y_N + 26, "N", 14, weight="bold", color="#b03030")
-# N <- C2 <- GND
-line(700, Y_N, 760, Y_N)
-cap_h(760, 820, Y_N, "C2", "1 µF", label_below=True)
-line(700, Y_N, 700, Y_N + 20)
-gnd(700, Y_N + 20)
+text(806, Y_N + 24, "N", 14, weight="bold", color="#b03030")
+# C2 (N -> GND) is not fitted on HALO v2: the ECGcm wire sets the common mode
+text(745, Y_N + 5, "C2: nie montować", 12, color="#b03030", weight="bold")
+text(745, Y_N + 21, "(HALO v2)", 11, color="#b03030")
+# N -> ECGcm (E3) on HALO: R33 10 kΩ to MAX30001 VCM (0.65 V)
+Y_CM = 412
+line(820, Y_N, 820, Y_CM, color="#2e8b57", w=3)
+line(820, Y_CM, 1060, Y_CM, color="#2e8b57", w=3)
+text(835, Y_CM + 18, "ECGcm (E3)", 13, anchor="start", weight="bold", color="#2e8b57")
+text(835, Y_CM + 34, "przewód lutowany do węzła N", 11, anchor="start", color="#2e8b57")
 
 # electrode models
 def electrode(y, rname, cname, cy_off):
@@ -172,41 +176,45 @@ def electrode(y, rname, cname, cy_off):
 
 electrode(Y_P, "R3", "C3", 55)
 electrode(Y_N, "R4", "C4", -55)
-text(905, 140, "model elektrody (opcjonalny,", 12, color="#666", style="italic")
-text(905, 156, "można zastąpić drutem)", 12, color="#666", style="italic")
+text(905, 140, "model elektrody (wymagany z HALO:", 12, color="#666", style="italic")
+text(905, 156, "C3/C4 przenoszą prąd BioZ 8 kHz)", 12, color="#666", style="italic")
 line(960, Y_P, 1060, Y_P, color="#b03030", w=3)
 line(960, Y_N, 1060, Y_N, color="#2a6fb0", w=3)
 text(1010, Y_P - 8, "ECGP", 13, weight="bold", color="#b03030")
 text(1010, Y_N - 8, "ECGN", 13, weight="bold", color="#2a6fb0")
 
 # ------------------------------------------------------------------ DUT
-box(1060, 110, 150, 310, fill="#fbf3ee")
+box(1060, 110, 150, 330, fill="#fbf3ee")
 text(1135, 138, "Equihealth", 15, weight="bold")
-text(1135, 156, "MAX30001", 15, weight="bold")
+text(1135, 156, "HALO v2", 15, weight="bold")
+text(1135, 174, "MAX30001", 13)
 dot(1060, Y_P)
 dot(1060, Y_N)
 text(1070, Y_P + 5, "ECGP", 13, anchor="start")
 text(1070, Y_N + 5, "ECGN", 13, anchor="start")
-text(1135, 270, "zasilanie: PPK2", 11, color="#555")
-text(1135, 286, "brak połączenia GND", 11, color="#b03030", weight="bold")
-text(1135, 302, "z symulatorem", 11, color="#b03030", weight="bold")
+dot(1060, Y_CM)
+text(1070, Y_CM + 5, "ECGcm", 13, anchor="start")
+text(1070, Y_CM + 20, "R33 10k→VCM", 10, anchor="start", color="#555")
+text(1135, 262, "zasilanie: PPK2", 11, color="#555")
+text(1135, 278, "GND wspólna z Pico", 11, color="#555")
+text(1135, 294, "(oba na USB rpi4)", 11, color="#555")
 
 # ------------------------------------------------------------------ notes
 notes = [
-    "Minimum do działania: C1, R1, R2, C2. R5/C5 tylko wygładzają schodki DAC (można pominąć: + prosto do C1).",
-    "R3∥C3 i R4∥C4 = model elektrody (realistyczna impedancja). Bez nich: zwykły drut od P do ECGP i od N do ECGN.",
-    "C1, C2: ceramiczne 1 µF (Y5V/X7R), niespolaryzowane. Z R1 = 1 MΩ dolna granica ~0,3 Hz. Odcinają DC, poziom wspólny ustawia RBIAS.",
+    "HALO v2: C1, R1, R2, R3∥C3, R4∥C4 + przewód ECGcm (E3) do węzła N. C2 nie montować. R5/C5 tylko wygładzają schodki DAC.",
+    "R3∥C3 i R4∥C4 są wymagane: C3/C4 przenoszą prąd BioZ 48 µA 8 kHz. Otwarty C4 = ~2 V pp na N, lead-off i BOVER.",
+    "ECGcm trzyma ECGP/ECGN na ~0,6 V (okno lead-off VMID ± 300 mV). Zmierzone: N 598 mV, P 604 mV, ECGcm 646 mV.",
     "R1/R2 = 1001:1. 1 V na wyjściu DAC daje ~1 mV między ECGP a ECGN. Linia bazowa to środek zakresu DAC (1,25 V).",
-    "Test odłączenia elektrody (lead-off): wyjmij przewód ECGP albo ECGN z urządzenia.",
+    "Lead-off: wyjmij przewód ECGP albo ECGN. Luźny styk na N spada poniżej ~537 mV i HALO zgłasza leads on/off na przemian.",
     "Rezystory 1% wystarczą (tolerancja wpływa tylko na amplitudę). Na płytce stykowej trzymaj przewody ECGP/ECGN krótkie i skręcone.",
 ]
-text(40, 485, "Uwagi", 16, anchor="start", weight="bold")
+text(40, 500, "Uwagi", 16, anchor="start", weight="bold")
 for i, n in enumerate(notes):
-    text(40, 515 + i * 26, f"{i + 1}. {n}", 13.5, anchor="start")
+    text(40, 528 + i * 26, f"{i + 1}. {n}", 13.5, anchor="start")
 
-text(40, 700, "Lista: R1 1 MΩ · R2 1 kΩ · C1, C2 1 µF ceramiczne · opcjonalnie R5 1 kΩ, C5 1 µF, R3, R4 51 kΩ, C3, C4 47 nF",
+text(40, 712, "Lista: R1 1 MΩ · R2 1 kΩ · C1 1 µF ceramiczny · R3, R4 51 kΩ · C3, C4 47 nF · opcjonalnie R5 1 kΩ, C5 1 µF · C2 nie montować",
      13, anchor="start", color="#333", weight="bold")
-text(40, 724, "Firmware: hardware/ecg_simulator/pico/main.py (OUTPUT=\"dac\", I2C0 GP4/GP5, adres 0x4C)", 12, anchor="start", color="#555")
+text(40, 736, "Firmware: hardware/ecg_simulator/pico/main.py (OUTPUT=\"dac\", I2C0 GP4/GP5, adres 0x4C)", 12, anchor="start", color="#555")
 
 svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">\n'
        + "\n".join(out) + "\n</svg>\n")
