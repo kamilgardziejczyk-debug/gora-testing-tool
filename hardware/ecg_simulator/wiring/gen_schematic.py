@@ -90,8 +90,8 @@ def gnd(x, y):
 
 # ------------------------------------------------------------------ title
 add(f'<rect width="{W}" height="{H}" fill="white"/>')
-text(30, 40, "Symulator EKG: Raspberry Pi Pico + Adafruit AD5693R + układ wejściowy", 22, anchor="start", weight="bold")
-text(30, 64, "Sygnał EKG ~1 mV na wejściach ECGP/ECGN układu MAX30001 (HALO v2). Napięcie wspólne daje HALO: przewód ECGcm (E3) do węzła N, bez C2.",
+text(30, 40, "ECG simulator: Raspberry Pi Pico + Adafruit AD5693R + front-end", 22, anchor="start", weight="bold")
+text(30, 64, "~1 mV ECG on the MAX30001 ECGP/ECGN inputs (HALO v2). HALO sets the common mode: a wire from ECGcm (E3) to node N, no C2.",
      14, anchor="start", color="#555")
 
 # ------------------------------------------------------------------ Pico
@@ -103,7 +103,7 @@ for y, name, pin in pico_pins:
     text(200, y + 5, name, 13, anchor="end")
     text(200, y + 20, pin, 11, anchor="end", color="#777")
 text(125, 372, "USB → PC", 11, color="#555")
-text(125, 387, "(zasilanie i komendy)", 11, color="#555")
+text(125, 387, "(power and commands)", 11, color="#555")
 
 # ------------------------------------------------------------------ DAC breakout
 box(360, 110, 170, 290, fill="#eef3fb")
@@ -113,22 +113,22 @@ dac_pins = [(200, "VIN"), (240, "GND"), (300, "SDA"), (340, "SCL")]
 for y, name in dac_pins:
     text(368, y + 5, name, 13, anchor="start")
 text(445, 372, "A0, LDAC, VREF:", 11, color="#555")
-text(445, 388, "niepodłączone (0x4C)", 11, color="#555")
+text(445, 388, "not connected (0x4C)", 11, color="#555")
 text(522, 195, "+ (VOUT)", 13, anchor="end")
 
 # wires Pico -> DAC, STEMMA QT colours
-wires = [(200, "#d62728", "czerwony"), (240, "#111111", "czarny"), (300, "#1f77b4", "niebieski"), (340, "#e6b800", "żółty")]
+wires = [(200, "#d62728", "red"), (240, "#111111", "black"), (300, "#1f77b4", "blue"), (340, "#e6b800", "yellow")]
 for y, col, name in wires:
     line(210, y, 360, y, color=col, w=3.2)
     dot(210, y)
     dot(360, y)
     text(285, y - 7, name, 11, color=col if col != "#111111" else "#111")
-text(285, 385, "kabel STEMMA QT", 12, weight="bold", color="#444")
-text(285, 101, "rezystory podciągające I²C 10 kΩ są na module", 11, color="#555")
+text(285, 385, "STEMMA QT cable", 12, weight="bold", color="#444")
+text(285, 101, "10 kΩ I²C pull-ups are on the module", 11, color="#555")
 
 # ------------------------------------------------------------------ front-end
 box(560, 110, 480, 362, fill="none", stroke="#8a8a8a", dash="8,6", sw=1.5)
-text(800, 462, "układ wejściowy: sprzężenie AC, dzielnik 1001:1, napięcie wspólne z ECGcm", 12, color="#666", style="italic")
+text(800, 462, "front-end: AC coupling, 1001:1 divider, common mode from ECGcm", 12, color="#666", style="italic")
 
 Y_P, Y_N = 200, 370
 dot(530, Y_P)
@@ -149,14 +149,14 @@ res_v(820, Y_P, Y_N, "R2", "1 kΩ")
 dot(820, Y_N)
 text(806, Y_N + 24, "N", 14, weight="bold", color="#b03030")
 # C2 (N -> GND) is not fitted on HALO v2: the ECGcm wire sets the common mode
-text(745, Y_N + 5, "C2: nie montować", 12, color="#b03030", weight="bold")
+text(745, Y_N + 5, "C2: not fitted", 12, color="#b03030", weight="bold")
 text(745, Y_N + 21, "(HALO v2)", 11, color="#b03030")
 # N -> ECGcm (E3) on HALO: R33 10 kΩ to MAX30001 VCM (0.65 V)
 Y_CM = 412
 line(820, Y_N, 820, Y_CM, color="#2e8b57", w=3)
 line(820, Y_CM, 1060, Y_CM, color="#2e8b57", w=3)
 text(835, Y_CM + 18, "ECGcm (E3)", 13, anchor="start", weight="bold", color="#2e8b57")
-text(835, Y_CM + 34, "przewód lutowany do węzła N", 11, anchor="start", color="#2e8b57")
+text(835, Y_CM + 34, "soldered wire to node N", 11, anchor="start", color="#2e8b57")
 
 # electrode models
 def electrode(y, rname, cname, cy_off):
@@ -176,8 +176,8 @@ def electrode(y, rname, cname, cy_off):
 
 electrode(Y_P, "R3", "C3", 55)
 electrode(Y_N, "R4", "C4", -55)
-text(893, 140, "model elektrody (wymagany przy HALO:", 12, color="#666", style="italic")
-text(893, 156, "C3/C4 przewodzą prąd bioimpedancji 8 kHz)", 12, color="#666", style="italic")
+text(893, 140, "electrode model (required with HALO:", 12, color="#666", style="italic")
+text(893, 156, "C3/C4 carry the 8 kHz BioZ current)", 12, color="#666", style="italic")
 line(960, Y_P, 1060, Y_P, color="#b03030", w=3)
 line(960, Y_N, 1060, Y_N, color="#2a6fb0", w=3)
 text(1010, Y_P - 8, "ECGP", 13, weight="bold", color="#b03030")
@@ -195,26 +195,26 @@ text(1070, Y_N + 5, "ECGN", 13, anchor="start")
 dot(1060, Y_CM)
 text(1070, Y_CM + 5, "ECGcm", 13, anchor="start")
 text(1070, Y_CM + 20, "R33 10k→VCM", 10, anchor="start", color="#555")
-text(1135, 262, "zasilanie: PPK2", 11, color="#555")
-text(1135, 278, "masa wspólna z Pico", 11, color="#555")
-text(1135, 294, "(oba na USB rpi4)", 11, color="#555")
+text(1135, 262, "powered by PPK2", 11, color="#555")
+text(1135, 278, "ground shared with Pico", 11, color="#555")
+text(1135, 294, "(both on rpi4 USB)", 11, color="#555")
 
 # ------------------------------------------------------------------ notes
 notes = [
-    "HALO v2: C1, R1, R2, R3∥C3, R4∥C4 i przewód ECGcm (E3) do węzła N. C2 nie montować. R5/C5 tylko wygładzają schodki przetwornika.",
-    "R3∥C3 i R4∥C4 są wymagane: C3/C4 przewodzą prąd bioimpedancji 48 µA, 8 kHz. Bez C4 na N jest ~2 V p-p i HALO zgłasza odłączenie.",
-    "ECGcm utrzymuje ECGP/ECGN na ~0,6 V (dopuszczalne okno VMID ± 300 mV). Zmierzono: N 598 mV, P 604 mV, ECGcm 646 mV.",
-    "R1/R2 = 1001:1. 1 V na wyjściu przetwornika daje ~1 mV między ECGP a ECGN. Linia bazowa to środek zakresu (1,25 V).",
-    "Test odłączenia: wyjmij przewód ECGP albo ECGN. Luźny styk na N spada poniżej ~537 mV i HALO na przemian zgłasza podłączenie i odłączenie.",
-    "Rezystory 1% wystarczą (tolerancja wpływa tylko na amplitudę). Na płytce stykowej trzymaj przewody ECGP/ECGN krótkie i skręcone.",
+    "HALO v2: C1, R1, R2, R3∥C3, R4∥C4 and a wire from ECGcm (E3) to node N. Leave C2 out. R5/C5 only smooth the DAC steps.",
+    "R3∥C3 and R4∥C4 are required: C3/C4 carry the 48 µA, 8 kHz BioZ current. With C4 open, N swings ~2 V pp and HALO reports leads off.",
+    "ECGcm holds ECGP/ECGN at ~0.6 V, inside the lead-off window (VMID ± 300 mV). Measured: N 598 mV, P 604 mV, ECGcm 646 mV.",
+    "R1/R2 = 1001:1. 1 V at the DAC output gives ~1 mV between ECGP and ECGN. The baseline is the DAC mid-scale (1.25 V).",
+    "Lead-off test: unplug ECGP or ECGN. A loose contact on N drops below ~537 mV and HALO flaps between leads on and off.",
+    "1% resistors are enough: tolerance only changes the amplitude. On a breadboard keep the ECGP/ECGN wires short and twisted.",
 ]
-text(40, 500, "Uwagi", 16, anchor="start", weight="bold")
+text(40, 500, "Notes", 16, anchor="start", weight="bold")
 for i, n in enumerate(notes):
     text(40, 528 + i * 26, f"{i + 1}. {n}", 13.5, anchor="start")
 
-text(40, 712, "Elementy: R1 1 MΩ · R2 1 kΩ · C1 1 µF ceramiczny · R3, R4 51 kΩ · C3, C4 47 nF · opcjonalnie R5 1 kΩ, C5 1 µF · C2 nie montować",
+text(40, 712, "Parts: R1 1 MΩ · R2 1 kΩ · C1 1 µF ceramic · R3, R4 51 kΩ · C3, C4 47 nF · optional R5 1 kΩ, C5 1 µF · C2 not fitted",
      13, anchor="start", color="#333", weight="bold")
-text(40, 736, "Program Pico: hardware/ecg_simulator/pico/main.py (OUTPUT=\"dac\", I2C0 GP4/GP5, adres 0x4C)", 12, anchor="start", color="#555")
+text(40, 736, "Pico firmware: hardware/ecg_simulator/pico/main.py (OUTPUT=\"dac\", I2C0 GP4/GP5, address 0x4C)", 12, anchor="start", color="#555")
 
 svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">\n'
        + "\n".join(out) + "\n</svg>\n")
