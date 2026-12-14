@@ -16,7 +16,7 @@
 #
 # Requires HALO firmware with Unix-time slot records (Equihealth_App PR #112).
 # Requires a GNSS fix in each of the first two boots: Variant A bench, antenna
-# with sky/window view (as halo_fs_06_gnss_verification.yml). Without a fix
+# with sky/window view (as halo_fs_02_cloud_telemetry.yml). Without a fix
 # the record is held in RAM and lost at the cut, by design; that path is
 # halo_fs_09_presync_records.yml.
 name: "HALO FS 05 - Offline Backlog Over Two Boots With GNSS-Only Time"

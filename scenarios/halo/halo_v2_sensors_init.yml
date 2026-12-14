@@ -1,0 +1,86 @@
+---
+# HALO PCB v2 only: BMM350 Magnetometer And BMP581 Barometer Come Up At Boot.
+#
+#   python3 main.py -t scenarios/halo/halo_v2_sensors_init.yml
+#
+# PCB v2 (HALO, nRF54LM20A) only: PCB v1 has neither sensor, so this scenario
+# fails on a v1 board by design.
+#
+# The firmware starts both drivers once the nPM1300 turns the sensor rails on,
+# logs one sample each and suspends the sensors:
+#
+#   BMM350 ready: x=<mG> y=<mG> z=<mG> mG      (i2c21 @0x14, nPM1300 LDO1)
+#   BMP581 ready: p=<Pa> Pa t=<milli-degC> mC  (spi23, CS P1.09)
+#
+# An all-zero magnetometer sample means the driver read nothing; the barometer
+# sample must be plausible for a bench (90-110 kPa, 10-60 degC). The scenario
+# also checks the devices sharing those buses: nPM1300 (with a real fuel gauge
+# voltage) and HDC1080 on i2c21, BMI270 and MAX30001 on spi23.
+#
+# Formerly halo_v2_bmm350_init and halo_v2_bmp581_init, merged into one boot.
+# HALO firmware runs a Monitor cycle ~25 s after boot; the scenario powers the
+# DUT off before that LTE upload.
+name: "HALO v2 - BMM350 And BMP581 Sensors Init"
+
+dut_log:
+  port: "/dev/halo-uart"
+  baud: 115200
+
+groups:
+  - !Group
+    name: "Power Cycle, Sensors And Their Bus Neighbours"
+    commands:
+      - !Ppk2
+        name: "Power Cycle DUT At 3.7 V"
+        action: power_cycle
+        voltage_mv: 3700
+        off_s: 2.0
+
+      - !DutLogExpect
+        name: "nPM1300 Ready"
+        validation: 'matches({line}, r"nPM1300 ready")'
+        since: group
+        timeout_s: 15
+
+      - !DutLogExpect
+        name: "nPM1300 Fuel Gauge Reads A Real Battery Voltage"
+        validation: 'matches({line}, r"Fuel gauge: [34]\.[0-9]{3} V")'
+        since: group
+        timeout_s: 15
+
+      - !DutLogExpect
+        name: "BMM350 Ready With A Non-Zero Sample"
+        validation: 'matches({line}, r"BMM350 ready: (?!x=0 y=0 z=0 )x=-?[0-9]+ y=-?[0-9]+ z=-?[0-9]+ mG")'
+        since: group
+        timeout_s: 15
+
+      - !DutLogExpect
+        name: "BMP581 Ready With A Plausible Sample"
+        validation: 'matches({line}, r"BMP581 ready: p=(9[0-9]{4}|10[0-9]{4}) Pa t=[1-5][0-9]{4} mC")'
+        since: group
+        timeout_s: 15
+
+      - !DutLogExpect
+        name: "HDC1080 Initialised On i2c21"
+        validation: 'matches({line}, r"HDC1080 initialised")'
+        since: group
+        timeout_s: 20
+
+      - !DutLogExpect
+        name: "BMI270 Initialised On spi23"
+        validation: 'matches({line}, r"BMI270 backend initialised")'
+        since: group
+        timeout_s: 20
+
+      - !DutLogExpect
+        name: "MAX30001 Initialised On spi23"
+        validation: 'matches({line}, r"MAX30001 configuration verified")'
+        since: group
+        timeout_s: 20
+
+  - !Group
+    name: "Teardown"
+    commands:
+      - !Ppk2
+        name: "Power Off DUT"
+        action: power_off
