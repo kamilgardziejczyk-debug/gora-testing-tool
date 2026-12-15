@@ -314,8 +314,14 @@ def _check_locations_records(
     return (len(errors) == 0, fixes, last_fix_s, errors)
 
 
+# Index 51 of the `biometrics` array: BMP581 pressure in Pa (PCB v2),
+# -1 when not read (PCB v1, barometer off, failed read). Older firmware
+# sends 51 elements, without it.
+BIOMETRICS_PRESSURE_PA_RANGE = (90_000, 110_000)
+
+
 def _check_biometrics_records(records: list[TimelineRecord]) -> tuple[bool, list[str]]:
-    """Validate 51-element `biometrics` window arrays and 2-element `rest` arrays."""
+    """Validate 51/52-element `biometrics` window arrays and 2-element `rest` arrays."""
     errors: list[str] = []
     for rec in records:
         if not isinstance(rec.payload, dict):
@@ -323,13 +329,17 @@ def _check_biometrics_records(records: list[TimelineRecord]) -> tuple[bool, list
             continue
         data = rec.payload.get("data")
         rest = rec.payload.get("rest")
-        if not isinstance(data, list) or len(data) != 51:
-            errors.append(f"{rec.key}: expected 51-element data array")
+        if not isinstance(data, list) or len(data) not in (51, 52):
+            errors.append(f"{rec.key}: expected 51 or 52-element data array")
             continue
         if data[0] != 1 or not _is_num(data[1]) or data[1] <= 0:
             errors.append(f"{rec.key}: invalid biometric header {data[:2]!r}")
         if data[41] not in (0, 1):
             errors.append(f"{rec.key}: invalid lead_state={data[41]!r}")
+        if len(data) == 52:
+            lo, hi = BIOMETRICS_PRESSURE_PA_RANGE
+            if data[51] != -1 and not (_is_num(data[51]) and lo <= data[51] <= hi):
+                errors.append(f"{rec.key}: invalid pressure_pa={data[51]!r}")
         if not isinstance(rest, list) or len(rest) != 2:
             errors.append(f"{rec.key}: expected 2-element rest array")
     return (len(errors) == 0, errors)
