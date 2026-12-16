@@ -1,0 +1,54 @@
+---
+# HALO PCB v2 only: BMP581 pressure in the biometrics record (PR #137).
+#
+# The analyzer sends TRIGGER_ENVIRONMENT_SAMPLE when a biometrics window opens;
+# the barometer reads the BMP581 once and the pressure in Pa is stored at index
+# 51 of the biometrics data array. Requires dev schedule firmware with
+# CONFIG_APP_BAROMETER=y and the Kinetica calls enabled in analyzer.c.
+name: "HALO v2 - BMP581 Pressure In The Biometrics Record"
+
+dut_log:
+  port: "/dev/halo-uart"
+  baud: 115200
+
+groups:
+  - !Group
+    name: "Power Cycle, BMP581 Up"
+    commands:
+      - !FirebaseExpect
+        name: "Mark Test Start Checkpoint"
+        mark_checkpoint: "press_start"
+
+      - !Ppk2
+        name: "Power Cycle DUT At 3.7 V"
+        action: power_cycle
+        voltage_mv: 3700
+        off_s: 2.0
+
+      - !DutLogExpect
+        name: "BMP581 Up At Boot"
+        validation: 'matches({line}, r"BMP581 ready: p=(9[0-9]|10[0-9])[0-9]{3} Pa")'
+        since: group
+        timeout_s: 20
+
+  - !Group
+    name: "Biometrics Window With Pressure"
+    commands:
+      - !DutLogExpect
+        name: "Kinetica Wrote A Biometrics Window"
+        validation: 'matches({line}, r"Creating file: biometric_stats/biometric_stats_[0-9]+\.csv")'
+        timeout_s: 660
+
+      - !FirebaseExpect
+        name: "Biometrics: 52 Fields, Pressure 90-110 kPa"
+        node: biometrics
+        since: "press_start"
+        timeout_s: 600
+        validation: "{count} >= 1 and {valid} and {epoch_leaks} == 0 and all(90000 <= r['pressure_pa'] <= 110000 for r in {records})"
+
+  - !Group
+    name: "Teardown"
+    commands:
+      - !Ppk2
+        name: "Power Off DUT"
+        action: power_off

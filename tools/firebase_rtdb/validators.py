@@ -39,6 +39,7 @@ DEVICE_STATS_FIELDS: tuple[str, ...] = (
 
 # `biometrics` data array, as written by the firmware (cloud_at.c,
 # biometrics_stats_csv_to_telemetry). Triples are window mean/min/max.
+# `pressure_pa` is missing from records written by older firmware.
 BIOMETRICS_FIELDS: tuple[str, ...] = (
     "schema", "window_s",
     "hr", "hr_min", "hr_max", "hr_valid_ratio",
@@ -57,6 +58,7 @@ BIOMETRICS_FIELDS: tuple[str, ...] = (
     "hr_scg", "hr_scg_min", "hr_scg_max",
     "hr_scg_conf", "hr_scg_conf_min", "hr_scg_conf_max",
     "hr_scg_rms_mg", "hrv_rmssd_ms", "hrv_valid_ratio",
+    "pressure_pa",
 )
 
 RAW_SPECS: dict[str, tuple[int, int, int, int]] = {
