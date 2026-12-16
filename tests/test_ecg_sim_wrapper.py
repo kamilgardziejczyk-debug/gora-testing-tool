@@ -111,13 +111,14 @@ class EcgSimExecuteTests(unittest.TestCase):
 
 class BiometricsRecordTests(unittest.TestCase):
     def test_named_fields(self):
-        data = [1, 300, 35.9, 35.1, 36.7, 1.0] + [0.0] * 35 + [1] + [0.0] * 9
+        data = [1, 300, 35.9, 35.1, 36.7, 1.0] + [0.0] * 35 + [1] + [0.0] * 9 + [100091]
         self.assertEqual(len(data), len(BIOMETRICS_FIELDS))
         rec = TimelineRecord(key="t_1", ts_ms=1, month="2026-12", payload={"data": data, "rest": [0, 300]})
         row = named_records("biometrics", [rec])[0]
         self.assertEqual(row["hr"], 35.9)
         self.assertEqual(row["hr_max"], 36.7)
         self.assertEqual(row["lead_state"], 1)
+        self.assertEqual(row["pressure_pa"], 100091)
         self.assertEqual(row["ts_ms"], 1)
 
 

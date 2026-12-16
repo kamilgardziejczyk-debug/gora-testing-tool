@@ -285,7 +285,7 @@ groups:
         validation: "{count} >= 2 and {valid} and {epoch_leaks} == 0"
 
       - !FirebaseExpect
-        name: "Biometrics 51-Field Schema & Monotonic Timestamps"
+        name: "Biometrics Schema & Monotonic Timestamps"
         node: biometrics
         since: "cloud_start"
         timeout_s: 30

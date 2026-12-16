@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.firebase_rtdb.client import TimelineRecord  # noqa: E402
 from tools.firebase_rtdb.validators import (  # noqa: E402
     DEVICE_STATS_FIELDS,
+    _check_biometrics_records,
     _check_device_stats_records,
     check_boot_times,
     named_records,
@@ -50,6 +51,37 @@ class DeviceStatsLengthTests(unittest.TestCase):
         ok, _, _, errors = _check_device_stats_records([stats_record(31)])
         self.assertFalse(ok)
         self.assertIn(">= 32", errors[0])
+
+
+def biometrics_record(length, pressure_pa=None):
+    """Build a `biometrics` record whose data array has `length` elements."""
+    data = [0] * length
+    data[0], data[1], data[41] = 1, 600, 1
+    if pressure_pa is not None:
+        data[51] = pressure_pa
+    return TimelineRecord(key="t_1", ts_ms=1, month="2026-12",
+                          payload={"data": data, "rest": [0, 600]})
+
+
+class BiometricsPressureTests(unittest.TestCase):
+    def test_without_pressure_accepted(self):
+        # Firmware before the BMP581 pressure field.
+        ok, errors = _check_biometrics_records([biometrics_record(51)])
+        self.assertTrue(ok, errors)
+
+    def test_pressure_accepted(self):
+        ok, errors = _check_biometrics_records([biometrics_record(52, 101325)])
+        self.assertTrue(ok, errors)
+
+    def test_pressure_not_read_accepted(self):
+        ok, errors = _check_biometrics_records([biometrics_record(52, -1)])
+        self.assertTrue(ok, errors)
+
+    def test_pressure_out_of_range_rejected(self):
+        for bad in (0, 101.325, 200000):
+            ok, errors = _check_biometrics_records([biometrics_record(52, bad)])
+            self.assertFalse(ok, bad)
+            self.assertIn("pressure_pa", errors[0])
 
 
 class NamedRecordsTests(unittest.TestCase):
