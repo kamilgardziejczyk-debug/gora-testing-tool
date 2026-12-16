@@ -9,11 +9,12 @@
 #
 # Bench notes:
 #   - IMU (S3) needs nothing attached.
-#   - "Open Leads Reported" expects a bench WITHOUT electrodes; drop it on a
-#     bench with electrodes or an ECG simulator.
+#   - "Lead State Reported" accepts leads on or off, so it passes on a bare
+#     bench and on the ECG simulator bench (hardware/ecg_simulator).
 #   - BioZ (S4) streams with open leads too.
 #   - ECG (S1) is checked last: on HALO 0.6.5/0.7.0 no ECG segment is published
-#     with open leads, so it fails on a bare bench.
+#     with open leads, so it fails on a bare bench. With the simulator the
+#     segments carry a variable sample count, so the size is not fixed at 108 B.
 #
 # Note: HALO firmware runs a Monitor cycle ~25 s after boot, so one small LTE
 # upload happens during this scenario.
@@ -46,8 +47,8 @@ groups:
         timeout_s: 20
 
       - !DutLogExpect
-        name: "MAX30001 Reports Open Leads (Bench Without Electrodes)"
-        validation: 'matches({line}, r"MAX30001 (leads off|ECG DC lead-off|BioZ lead-off|DC lead-off|BioZ over-range|ECG stats:.*leadoff=[1-9])")'
+        name: "MAX30001 Reports The Lead State (On Or Off)"
+        validation: 'matches({line}, r"MAX30001 (leads (on|off)|ECG DC lead-off|BioZ lead-off|DC lead-off|BioZ over-range|ECG stats:.*leadoff=[1-9])")'
         since: group
         timeout_s: 65
 
@@ -110,7 +111,7 @@ groups:
               encoding: hex
           - notify:
               uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
-              validation: '{value}.startswith("77775331") and {size} == 108'
+              validation: '{value}.startswith("77775331") and {size} >= 20'
               timeout_s: 10
           - write:
               uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
