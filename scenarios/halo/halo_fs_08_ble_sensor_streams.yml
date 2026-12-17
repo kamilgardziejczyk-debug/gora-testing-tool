@@ -4,17 +4,21 @@
 #   python3 main.py -t scenarios/halo/halo_fs_08_ble_sensor_streams.yml
 #
 # Covers the body sensors: BMI270 and MAX30001 init, and the binary sensor
-# streams over BLE NUS (start command, one valid packet, stop command). Boot
-# and storage are halo_fs_01_boot_storage.yml.
+# streams over BLE NUS: start command, a few seconds of the stream decoded
+# (`stream` action: packets reassembled, CRC checked, samples decoded), stop
+# command. Boot and storage are halo_fs_01_boot_storage.yml.
 #
 # Bench notes:
-#   - IMU (S3) needs nothing attached.
+#   - IMU (S3) needs nothing attached. The board lies still, so |a| is ~1 g.
 #   - "Lead State Reported" accepts leads on or off, so it passes on a bare
 #     bench and on the ECG simulator bench (hardware/ecg_simulator).
-#   - BioZ (S4) streams with open leads too.
+#   - BioZ (S4) streams with open leads too. Its pressure_pa is -1 until the
+#     first biometrics window opens, missing on firmware without it, and a
+#     plausible pressure otherwise; halo_v2_pressure_biometrics checks the value.
 #   - ECG (S1) is checked last: on HALO 0.6.5/0.7.0 no ECG segment is published
 #     with open leads, so it fails on a bare bench. With the simulator the
 #     segments carry a variable sample count, so the size is not fixed at 108 B.
+#   - Rates (with +/-20 % for arrival jitter): IMU 50 Hz, BioZ 32 Hz, ECG 50 Hz.
 #
 # Note: HALO firmware runs a Monitor cycle ~25 s after boot, so one small LTE
 # upload happens during this scenario.
@@ -65,10 +69,13 @@ groups:
               uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
               value: "7777433500007096"
               encoding: hex
-          - notify:
+          - stream:
               uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
-              validation: '{value}.startswith("77775333") and {size} >= 64'
-              timeout_s: 10
+              packet: S3
+              duration_s: 5
+              validation: >-
+                {packets} >= 3 and {crc_errors} == 0 and 40 <= {rate_hz} <= 60
+                and 0.9 <= {acc_g} <= 1.1
           - write:
               uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
               value: "7777433600009ff2"
@@ -87,12 +94,16 @@ groups:
               uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
               value: "777743370000c52e"
               encoding: hex
-          - notify:
+          - stream:
               uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+              packet: S4
+              duration_s: 5
               # 64 B of BioZ samples, plus the int32 pressure_pa since
-              # Equihealth_App PR #137: 6 B header + payload + 2 B CRC.
-              validation: '{value}.startswith("77775334") and {size} in (72, 76)'
-              timeout_s: 10
+              # Equihealth_App PR #137.
+              validation: >-
+                {packets} >= 3 and {crc_errors} == 0 and 26 <= {rate_hz} <= 38
+                and {payload_bytes} in ([64], [68])
+                and ({pressure_pa} in (None, -1) or 90000 <= {pressure_pa} <= 110000)
           - write:
               uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
               value: "7777433800008fe9"
@@ -111,10 +122,11 @@ groups:
               uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
               value: "77774331000013f7"
               encoding: hex
-          - notify:
+          - stream:
               uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
-              validation: '{value}.startswith("77775331") and {size} >= 20'
-              timeout_s: 10
+              packet: S1
+              duration_s: 5
+              validation: '{packets} >= 3 and {crc_errors} == 0 and 40 <= {rate_hz} <= 60'
           - write:
               uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
               value: "777743320000fc93"

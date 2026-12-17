@@ -5,8 +5,8 @@
 # Like fs_08 + the raw ECG part of fs_07, but with a known signal on the leads:
 #   - !EcgSim sets the simulator (36 bpm, 1 mV R wave) over USB (/dev/ecg-sim),
 #   - MAX30001 must report leads ON (fs_08 expects them off on a bare bench),
-#   - the BLE S1 ECG stream must publish (segments carry a variable sample count,
-#     so the packet size is not fixed at 108 B as on a bare bench),
+#   - the BLE S1 ECG stream, decoded over 20 s (7+ beats at 36 bpm), must carry
+#     the simulator's heart rate,
 #   - one raw ECG capture must reach Firebase raw_ecg; its content (HR, amplitude)
 #     is checked offline: hardware/ecg_simulator/scope/firebase_ecg_plot.py,
 #   - one biometrics window must reach Firebase with the simulator's heart rate.
@@ -71,7 +71,7 @@ groups:
     name: "BLE S1 ECG Stream"
     commands:
       - !BleCentral
-        name: "C1 Starts S1 ECG Stream, C2 Stops It"
+        name: "C1 Starts S1 ECG Stream, HR Matches The Simulator, C2 Stops It"
         device: "HALO"
         service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
         scan_timeout_s: 15
@@ -80,10 +80,13 @@ groups:
               uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
               value: "77774331000013f7"
               encoding: hex
-          - notify:
+          - stream:
               uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
-              validation: '{value}.startswith("77775331") and {size} >= 20'
-              timeout_s: 10
+              packet: S1
+              duration_s: 20
+              validation: >-
+                {packets} >= 10 and {crc_errors} == 0 and 40 <= {rate_hz} <= 60
+                and {beats} >= 7 and 33 <= {hr_bpm} <= 39
           - write:
               uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
               value: "777743320000fc93"

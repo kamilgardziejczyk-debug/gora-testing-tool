@@ -13,6 +13,7 @@ from tools.ble_gatt import (
     format_value,
     normalize_uuid,
 )
+from tools.ble_gatt.halo_stream import STREAM_VARIABLES, FrameParser, summarize
 
 from .expression import Expression, compile_expression
 from .wrapper import Wrapper
@@ -21,6 +22,7 @@ from .wrapper import Wrapper
 LOGGER = logging.getLogger(__name__)
 
 DEFAULT_NOTIFY_TIMEOUT_S = 30.0
+DEFAULT_STREAM_DURATION_S = 10.0
 DEFAULT_ATTEMPTS = 1
 DEFAULT_RETRY_WAIT_MS = 1000
 
@@ -29,7 +31,7 @@ DEFAULT_RETRY_WAIT_MS = 1000
 # separate wrapping verb, since the retry logic is identical regardless of
 # which action it applies to. Distinct from `wait_after_ms`, which is the
 # pause after this action *succeeds*, before the next one in `actions:` runs.
-ACTION_VERBS = ("write", "read", "notify")
+ACTION_VERBS = ("write", "read", "notify", "stream")
 
 # Variables a read/notify `validation` expression may use. A characteristic
 # is raw bytes, and which reading of them is meaningful is a property of the
@@ -105,7 +107,26 @@ class NotifyAction(NamedTuple):
     retry_wait_ms: int
 
 
-BleAction = Union[WriteAction, ReadAction, NotifyAction]
+class StreamAction(NamedTuple):
+    """Capture a HALO sensor stream for `duration_s`, decode it, then validate.
+
+    `packet` names the stream (S1 ECG, S3 IMU, S4 BioZ, S5 magnetometer); see
+    tools/ble_gatt/halo_stream.py for the framing and the variables offered.
+    Start and stop the stream with `write` actions around it.
+    """
+
+    uuid: str
+    packet: str
+    validation: str
+    expression: Expression
+    service_uuid: str | None
+    duration_s: float
+    wait_after_ms: int | None
+    attempts: int
+    retry_wait_ms: int
+
+
+BleAction = Union[WriteAction, ReadAction, NotifyAction, StreamAction]
 
 FieldSpecs = dict[str, tuple[Callable[[str], object], object]]
 
@@ -139,7 +160,7 @@ class BleCentralWrapper(Wrapper):
     """
     Wrapper that drives tools/ble_gatt as a BLE central: connects to a
     peripheral by advertised name (or address), runs a sequence of `actions`
-    (write / read / notify), then disconnects.
+    (write / read / notify / stream), then disconnects.
 
     Self-contained like !SubghzSim - the connection lives for this command
     only, so nothing is left holding the adapter afterwards. This also makes
@@ -263,6 +284,8 @@ class BleCentralWrapper(Wrapper):
             return self._parse_write(verb_node, label)
         if verb == "read":
             return self._parse_read(verb_node, label)
+        if verb == "stream":
+            return self._parse_stream(verb_node, label)
         return self._parse_notify(verb_node, label)
 
     def _parse_retry_fields(self, label: str, attempts: int | None, retry_wait_ms: int | None) -> tuple[int, int]:
@@ -389,6 +412,46 @@ class BleCentralWrapper(Wrapper):
             retry_wait_ms=retry_wait_ms,
         )
 
+    def _parse_stream(self, node: yaml.MappingNode, label: str) -> StreamAction:
+        fields = _extract_fields(node, {
+            "uuid": (str, None),
+            "packet": (str, None),
+            "validation": (str, None),
+            "service": (str, None),
+            "duration_s": (float, DEFAULT_STREAM_DURATION_S),
+            "wait_after_ms": (int, None),
+            "attempts": (int, None),
+            "retry_wait_ms": (int, None),
+        })
+
+        uuid, packet, validation = fields["uuid"], fields["packet"], fields["validation"]
+        if uuid is None:
+            raise ValueError(f"BleCentral: {label} is missing its 'uuid' field")
+        if packet not in STREAM_VARIABLES:
+            raise ValueError(
+                f"BleCentral: {label} ({uuid}) 'packet' must be one of {', '.join(STREAM_VARIABLES)}, got {packet!r}"
+            )
+        if validation is None:
+            raise ValueError(f"BleCentral: {label} ({uuid}) is missing its 'validation' field")
+        if fields["duration_s"] <= 0:
+            raise ValueError(f"BleCentral: {label} ({uuid}) duration_s must be > 0, got {fields['duration_s']}")
+
+        expression = compile_expression(
+            validation, STREAM_VARIABLES[packet], f"BleCentral: {label} ({uuid}) 'validation'"
+        )
+        attempts, retry_wait_ms = self._parse_retry_fields(label, fields["attempts"], fields["retry_wait_ms"])
+        return StreamAction(
+            uuid=self._normalize(f"{label} uuid", uuid),
+            packet=packet,
+            validation=validation,
+            expression=expression,
+            service_uuid=self._resolve_service(label, fields["service"]),
+            duration_s=fields["duration_s"],
+            wait_after_ms=fields["wait_after_ms"],
+            attempts=attempts,
+            retry_wait_ms=retry_wait_ms,
+        )
+
     def _normalize(self, label: str, uuid: str) -> str:
         try:
             return normalize_uuid(uuid)
@@ -467,6 +530,8 @@ class BleCentralWrapper(Wrapper):
             self._run_read(central, action)
         elif isinstance(action, NotifyAction):
             self._run_notify(central, action)
+        elif isinstance(action, StreamAction):
+            self._run_stream(central, action)
         else:
             raise AssertionError(f"BleCentral: unhandled action type {type(action).__name__}")
 
@@ -522,3 +587,23 @@ class BleCentralWrapper(Wrapper):
             f"BleCentral: no value satisfying '{action.validation}' seen on {action.uuid} "
             f"within {action.timeout_s}s"
         )
+
+    def _run_stream(self, central: BleCentral, action: StreamAction) -> None:
+        LOGGER.info("ble: capturing %s on %s for %.1fs", action.packet, action.uuid, action.duration_s)
+        parser = FrameParser()
+        frames = []
+        start = time.monotonic()
+        for data in central.stream_notifications(action.uuid, action.service_uuid, action.duration_s):
+            frames += parser.feed(data, time.monotonic() - start)
+        frames += parser.flush(time.monotonic() - start)
+
+        variables = summarize(action.packet, frames, parser.crc_errors)
+        LOGGER.info("BleCentral: %s stream: %s", action.packet, variables)
+        if not action.expression.evaluate(variables):
+            raise ValueError(
+                f"BleCentral: {action.packet} stream does not satisfy '{action.validation}' "
+                f"({action.expression.describe(variables)})"
+            )
+        LOGGER.info("BleCentral: %s stream satisfied '%s'", action.packet, action.validation)
+        if action.wait_after_ms is not None:
+            time.sleep(action.wait_after_ms / 1000)

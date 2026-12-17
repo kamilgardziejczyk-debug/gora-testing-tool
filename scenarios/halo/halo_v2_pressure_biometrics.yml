@@ -3,7 +3,8 @@
 #
 # The analyzer sends TRIGGER_ENVIRONMENT_SAMPLE when a biometrics window opens;
 # the barometer reads the BMP581 once and the pressure in Pa is stored at index
-# 51 of the biometrics data array. Requires dev schedule firmware with
+# 51 of the biometrics data array, and sent over BLE at the end of every S4
+# BioZ packet (int32 LE after the 32 samples). Requires dev schedule firmware with
 # CONFIG_APP_BAROMETER=y and the Kinetica calls enabled in analyzer.c.
 name: "HALO v2 - BMP581 Pressure In The Biometrics Record"
 
@@ -38,6 +39,28 @@ groups:
         name: "Kinetica Wrote A Biometrics Window"
         validation: 'matches({line}, r"Creating file: biometric_stats/biometric_stats_[0-9]+\.csv")'
         timeout_s: 660
+
+      - !BleCentral
+        name: "BLE S4 BioZ Carries The Pressure (C7 Start, C8 Stop)"
+        device: "HALO"
+        service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        scan_timeout_s: 15
+        actions:
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "777743370000c52e"
+              encoding: hex
+          - stream:
+              uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+              packet: S4
+              duration_s: 5
+              validation: >-
+                {packets} >= 3 and {crc_errors} == 0 and {payload_bytes} == [68]
+                and 90000 <= {pressure_pa} <= 110000 and len({pressure_values}) == 1
+          - write:
+              uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              value: "7777433800008fe9"
+              encoding: hex
 
       - !FirebaseExpect
         name: "Biometrics: 52 Fields, Pressure 90-110 kPa"
