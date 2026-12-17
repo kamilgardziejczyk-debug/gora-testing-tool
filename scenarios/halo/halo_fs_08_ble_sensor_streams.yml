@@ -89,7 +89,9 @@ groups:
               encoding: hex
           - notify:
               uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
-              validation: '{value}.startswith("77775334") and {size} == 72'
+              # 64 B of BioZ samples, plus the int32 pressure_pa since
+              # Equihealth_App PR #137: 6 B header + payload + 2 B CRC.
+              validation: '{value}.startswith("77775334") and {size} in (72, 76)'
               timeout_s: 10
           - write:
               uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
