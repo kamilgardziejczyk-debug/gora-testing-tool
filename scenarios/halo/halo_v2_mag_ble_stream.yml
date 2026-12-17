@@ -42,8 +42,9 @@ groups:
   - !Group
     name: "C9 Starts S5, CA Stops It"
     commands:
-      # The first S5 is about 1 s after C9 (one full segment). Two packets are
-      # checked so a stream that stops after one does not pass.
+      # The first S5 is about 1 s after C9 (one full segment). 5 s of the
+      # stream are decoded (`stream` action, gora PR #9): 25 Hz, CRC, and the
+      # same |B| range as the raw_mag check in halo_v2_mag_raw.
       - !BleCentral
         name: "C9 Starts S5 Magnetometer Stream, CA Stops It"
         device: "HALO"
@@ -54,14 +55,13 @@ groups:
               uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
               value: "777743390000d535"
               encoding: hex
-          - notify:
+          - stream:
               uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
-              validation: '{value}.startswith("777753350096") and {size} == 158 and {value}[12:-4].strip("0") != ""'
-              timeout_s: 10
-          - notify:
-              uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
-              validation: '{value}.startswith("777753350096") and {size} == 158'
-              timeout_s: 5
+              packet: S5
+              duration_s: 5
+              validation: >-
+                {packets} >= 3 and {crc_errors} == 0 and {payload_bytes} == [150]
+                and 20 <= {rate_hz} <= 30 and 10 <= {b_ut} <= 300 and {b_std_ut} < 5
           - write:
               uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
               value: "777743410000932f"
