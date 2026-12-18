@@ -1,4 +1,4 @@
-# HALO with the ECG simulator (hardware/ecg_simulator, docs/ecg-simulator.md) on ECGP/ECGN.
+# HALO with the ECG simulator (~/Projects/ecg_simulator, docs/ecg-simulator.md) on ECGP/ECGN.
 #
 #   python3 main.py -t scenarios/halo/halo_ecg_simulator.yml
 #
@@ -7,8 +7,7 @@
 #   - MAX30001 must report leads ON (fs_08 expects them off on a bare bench),
 #   - the BLE S1 ECG stream must publish (segments carry a variable sample count,
 #     so the packet size is not fixed at 108 B as on a bare bench),
-#   - one raw ECG capture must reach Firebase raw_ecg; its content (HR, amplitude)
-#     is checked offline: hardware/ecg_simulator/scope/firebase_ecg_plot.py,
+#   - one raw ECG capture must reach Firebase raw_ecg,
 #   - one biometrics window must reach Firebase with the simulator's heart rate.
 #
 # Requires:

@@ -509,12 +509,13 @@ ssh <target> docker logs --tail 50 gora-node
 ---
 ### Bench hardware: ECG simulator (HALO)
 
-[`hardware/ecg_simulator/`](hardware/ecg_simulator/) holds a Raspberry Pi Pico + AD5693R DAC
-ECG simulator that feeds a ~1 mV synthetic horse ECG into the HALO MAX30001 inputs, so the
-ECG path can be tested without electrodes. It includes the MicroPython firmware with a serial
-command interface (HR, HRV, amplitude, polarity, noise, mains hum, baseline wander), the
-breadboard wiring schematic, a single-layer SMD base board, and scope/Firebase check scripts.
-Scenarios drive it with [`!EcgSim`](#ecgsim). See [`docs/ecg-simulator.md`](docs/ecg-simulator.md).
+A Raspberry Pi Pico + AD5693R DAC ECG simulator feeds a ~1 mV synthetic horse ECG into the
+HALO MAX30001 inputs, so the ECG path can be tested without electrodes. Its hardware, firmware
+and bench scripts live in a separate repository,
+[`ecg_simulator`](https://github.com/kamilgardziejczyk-debug/ecg_simulator). This repository
+holds only the client: [`!EcgSim`](#ecgsim) (`wrappers/ecg_sim_wrapper.py`, `tools/ecg_sim/`)
+sets HR, HRV, amplitude, polarity, noise, mains hum and baseline wander over the Pico's USB
+serial port. See [`docs/ecg-simulator.md`](docs/ecg-simulator.md).
 
 ---
 

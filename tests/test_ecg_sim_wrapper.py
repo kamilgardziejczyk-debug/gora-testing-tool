@@ -1,7 +1,7 @@
 """Tests for the !EcgSim tag and the named `biometrics` Firebase records.
 
 The simulator side runs against a fake serial port that answers like the Pico
-firmware (hardware/ecg_simulator/pico/main.py), so no hardware is needed.
+firmware (~/Projects/ecg_simulator/software/main.py), so no hardware is needed.
 
 Run with `python3 -m unittest discover tests` from the repository root.
 """
