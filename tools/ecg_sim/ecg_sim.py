@@ -1,4 +1,4 @@
-"""Serial client for the Pico ECG simulator (hardware/ecg_simulator/pico/main.py).
+"""Serial client for the Pico ECG simulator (~/Projects/ecg_simulator/software/main.py).
 
 The Pico takes one command per line on USB CDC and answers each with its whole
 config printed as a Python dict, e.g.

@@ -1,4 +1,4 @@
-"""!EcgSim - set the Pico ECG simulator (hardware/ecg_simulator) on the DUT's ECG leads."""
+"""!EcgSim - set the Pico ECG simulator (~/Projects/ecg_simulator) on the DUT's ECG leads."""
 
 from __future__ import annotations
 

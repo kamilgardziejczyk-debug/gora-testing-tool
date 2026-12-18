@@ -10,7 +10,7 @@
 # Bench notes:
 #   - IMU (S3) needs nothing attached.
 #   - "Lead State Reported" accepts leads on or off, so it passes on a bare
-#     bench and on the ECG simulator bench (hardware/ecg_simulator).
+#     bench and on the ECG simulator bench (~/Projects/ecg_simulator).
 #   - BioZ (S4) streams with open leads too.
 #   - ECG (S1) is checked last: on HALO 0.6.5/0.7.0 no ECG segment is published
 #     with open leads, so it fails on a bare bench. With the simulator the
